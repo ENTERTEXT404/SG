@@ -29,8 +29,7 @@ env:
 
   DIRECT_LOYALSOLDIER_REF_URL: https://api.github.com/repos/Loyalsoldier/surge-rules/git/ref/heads/release
   DIRECT_LOYALSOLDIER_RAW_URL: https://raw.githubusercontent.com/Loyalsoldier/surge-rules
-  DIRECT_SUKKA_REF_URL: https://api.github.com/repos/SukkaLab/ruleset.skk.moe/git/ref/heads/master
-  DIRECT_SUKKA_RAW_URL: https://raw.githubusercontent.com/SukkaLab/ruleset.skk.moe
+  DIRECT_SUKKA_IPV4_URL: https://ruleset.skk.moe/List/ip/china_ip.conf
   DIRECT_OONI_URL: https://api.ooni.io/api/v1/measurements
 
 concurrency:
@@ -79,9 +78,7 @@ jobs:
           DOMAIN_REF = environ["DIRECT_LOYALSOLDIER_REF_URL"]
           DOMAIN_ROOT = environ["DIRECT_LOYALSOLDIER_RAW_URL"]
           DOMAIN_MINIMUMS = {"direct": 90_000, "private": 100, "apple": 125, "icloud": 40}
-          SUKKA_REF = environ["DIRECT_SUKKA_REF_URL"]
-          SUKKA_ROOT = environ["DIRECT_SUKKA_RAW_URL"]
-          IPV4_SOURCE_NAME = "china_ip.conf"
+          SUKKA_IPV4_URL = environ["DIRECT_SUKKA_IPV4_URL"]
           DIRECT_EXTRAS = set()
           REJECT_SOURCE = environ["REJECT_AWAVENUE_URL"]
           MEASUREMENTS = environ["DIRECT_OONI_URL"]
@@ -115,7 +112,10 @@ jobs:
           }
           SIZE_HEADER = re.compile(r"^#\s*Size:\s*([0-9]+)\s*$")
           COMMENT = re.compile(r"#|//|;")
-          UPSTREAM_MARKER = ["DOMAIN", "7h15.ru1353t.1s.m4d3.by.5ukk4w.skk.moe"]
+          UPSTREAM_MARKERS = {
+              "7h15.ru1353t.1s.m4d3.by.5ukk4w.skk.moe",
+              "7h15.rul353t.1s.m4d3.by.sukk4w.skk.moe",
+          }
           SYNC_ERRORS = (OSError, ValueError, TypeError, KeyError, IncompleteRead)
 
 
@@ -181,7 +181,7 @@ jobs:
                       continue
                   total += 1
                   fields = [field.strip() for field in line.split(",")]
-                  if fields == UPSTREAM_MARKER:
+                  if len(fields) == 2 and fields[0] == "DOMAIN" and fields[1] in UPSTREAM_MARKERS:
                       continue
                   try:
                       if len(fields) == 1:
@@ -285,20 +285,15 @@ jobs:
 
 
           def sync_ipv4(baseline, local_source, source_report):
-              ref = None
-              if local_source is None:
-                  source_report[4] = ("上游版本读取失败", None, None)
-                  ref = fetch_revision(SUKKA_REF, "Sukka master")
               name = "本地快照 IPv4" if local_source else "Sukka IPv4"
-              source_report[4] = ("读取失败" if local_source else "拉取失败", None, ref)
+              source_report[4] = ("读取失败" if local_source else "拉取失败", None, None)
               with source_stage(name, "读取文件" if local_source else "下载规则"):
-                  data = (local_source.read_bytes() if local_source else
-                          fetch(f"{SUKKA_ROOT}/{ref}/List/ip/{IPV4_SOURCE_NAME}"))
-              source_report[4] = ("已读取 · 内容校验失败", None, ref)
+                  data = local_source.read_bytes() if local_source else fetch(SUKKA_IPV4_URL)
+              source_report[4] = ("已读取 · 内容校验失败", None, None)
               with source_stage(name, "校验规则"):
                   networks, count = build_rules(data, 4, require_size=local_source is None)
                   report_network_changes(baseline, networks, 4)
-              source_report[4] = ("校验通过", count, ref)
+              source_report[4] = ("校验通过", count, None)
               return networks
 
 
