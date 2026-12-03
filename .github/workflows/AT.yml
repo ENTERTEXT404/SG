@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish GLOBAI.list → REJECT.list → DIRECT.list
+        description: Publish REJECT.list → DIRECT.list
         type: boolean
         default: false
 
@@ -25,12 +25,6 @@ permissions:
   contents: read
 
 env:
-  GLOBAI_MAGICRULE_ORIGIN: https://magicrule.pages.dev
-  GLOBAI_OPENAI_ID: d5f00db3-06dd-4dc0-9698-737971bfb428
-  GLOBAI_GEMINI_ID: c2cc8e43-8769-4c87-89d3-60e29ea05e11
-  GLOBAI_ANTHROPIC_ID: 51b4a34e-0773-402d-bf70-8fdeb065ea52
-  GLOBAI_GROK_ID: ac7dbbfd-814d-4315-ad89-477b54d0f6ac
-
   REJECT_AWAVENUE_URL: https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Surge-RULE-SET.list
 
   DIRECT_LOYALSOLDIER_REF_URL: https://api.github.com/repos/Loyalsoldier/surge-rules/git/ref/heads/release
@@ -87,7 +81,7 @@ jobs:
           DOMAIN_MINIMUMS = {"direct": 90_000, "private": 100, "apple": 125, "icloud": 40}
           SUKKA_REF = environ["DIRECT_SUKKA_REF_URL"]
           SUKKA_ROOT = environ["DIRECT_SUKKA_RAW_URL"]
-          SOURCES = {4: "china_ip.conf", 6: "china_ip_ipv6.conf"}
+          IPV4_SOURCE_NAME = "china_ip.conf"
           DIRECT_EXTRAS = set()
           REJECT_SOURCE = environ["REJECT_AWAVENUE_URL"]
           MEASUREMENTS = environ["DIRECT_OONI_URL"]
@@ -117,13 +111,6 @@ jobs:
                   "117.134.192.0/18", "103.143.92.0/23", "202.75.248.0/22",
                   "218.213.85.0/24", "222.167.160.0/23", "160.187.128.0/23",
                   "103.220.156.0/22", "1.18.128.0/24",
-              ),
-              6: (
-                  "::/128", "::1/128", "::ffff:0:0/96", "100::/64", "2001:2::/48",
-                  "2001:db8::/32", "3fff::/20", "fc00::/7", "fe80::/10", "ff00::/8",
-                  "2400:9380:8021::/48", "2400:9380:8040::/48", "2400:9380:9020::/47",
-                  "2400:9380:9050::/47", "2400:9380:9060::/48", "2400:9380:9071::/48",
-                  "2400:9380:9080::/47", "2c0f:f7a8:9041::/48",
               ),
           }
           SIZE_HEADER = re.compile(r"^#\s*Size:\s*([0-9]+)\s*$")
@@ -249,21 +236,21 @@ jobs:
 
           def read_direct(data):
               domains = set()
-              networks = {version: [] for version in RULE_TYPES}
+              networks = []
               in_cidrs = False
               for number, line in checked_lines(data):
                   kind, comma, value = line.partition(",")
-                  if kind in IP_VERSIONS:
+                  if kind == "IP-CIDR":
                       in_cidrs = True
-                      version = IP_VERSIONS[kind]
-                      networks[version].append(parse_network(value, version))
+                      networks.append(parse_network(value, 4))
+                  elif kind == "IP-CIDR6":
+                      raise ValueError(f"DIRECT line {number}: IPv6 CIDRs are not supported")
                   elif in_cidrs or not comma:
                       raise ValueError(f"DIRECT line {number}: expected domain rules before CIDRs")
                   else:
                       domains.add(parse_host(kind, value))
-              if not domains or any(not ranges or ranges != sorted(ipaddress.collapse_addresses(ranges))
-                                    for ranges in networks.values()):
-                  raise ValueError("DIRECT must contain domains and both CIDR families, sorted and aggregated")
+              if not domains or not networks or networks != sorted(ipaddress.collapse_addresses(networks)):
+                  raise ValueError("DIRECT must contain domains and IPv4 CIDRs, sorted and aggregated")
               return domains, networks
 
 
@@ -297,34 +284,26 @@ jobs:
               print(f"Updated {target.name}.")
 
 
-          def sync_networks(baseline, sources, source_report):
+          def sync_ipv4(baseline, local_source, source_report):
               ref = None
-              if not sources:
-                  source_report.update(dict.fromkeys(SOURCES, ("上游版本读取失败", None, None)))
+              if local_source is None:
+                  source_report[4] = ("上游版本读取失败", None, None)
                   ref = fetch_revision(SUKKA_REF, "Sukka master")
-                  source_report.update(dict.fromkeys(SOURCES, ("未执行", None, ref)))
-              result = {}
-              for index, (version, filename) in enumerate(SOURCES.items()):
-                  source = sources[index] if sources else f"{SUKKA_ROOT}/{ref}/List/ip/{filename}"
-                  name = f"本地快照 IPv{version}" if sources else f"Sukka IPv{version}"
-                  source_report[version] = ("读取失败" if sources else "拉取失败", None, ref)
-                  with source_stage(name, "读取文件" if sources else "下载规则"):
-                      data = source.read_bytes() if sources else fetch(source)
-                  source_report[version] = ("已读取 · 内容校验失败", None, ref)
-                  with source_stage(name, "校验规则"):
-                      networks, count = build_rules(data, version, require_size=not sources)
-                      report_network_changes(baseline[version], networks, version)
-                  source_report[version] = ("校验通过", count, ref)
-                  result[version] = networks
-              return result
+              name = "本地快照 IPv4" if local_source else "Sukka IPv4"
+              source_report[4] = ("读取失败" if local_source else "拉取失败", None, ref)
+              with source_stage(name, "读取文件" if local_source else "下载规则"):
+                  data = (local_source.read_bytes() if local_source else
+                          fetch(f"{SUKKA_ROOT}/{ref}/List/ip/{IPV4_SOURCE_NAME}"))
+              source_report[4] = ("已读取 · 内容校验失败", None, ref)
+              with source_stage(name, "校验规则"):
+                  networks, count = build_rules(data, 4, require_size=local_source is None)
+                  report_network_changes(baseline, networks, 4)
+              source_report[4] = ("校验通过", count, ref)
+              return networks
 
 
-          def render_cidrcn(networks):
-              return "".join(
-                  f"{RULE_TYPES[version]},{network}\n"
-                  for version, ranges in networks.items()
-                  for network in ranges
-              ).encode("utf-8")
+          def render_ipv4(networks):
+              return "".join(f"IP-CIDR,{network}\n" for network in networks).encode("utf-8")
 
 
           def suffixes(rules):
@@ -639,14 +618,14 @@ jobs:
               return result
 
 
-          def show_direct_report(path, source_report, filter_report, local_sources, reject_basis):
+          def show_direct_report(path, source_report, filter_report, local_source, reject_basis):
               with Path(path).open("a", encoding="utf-8") as summary:
                   print("### DIRECT.list · 上游状态\n", file=summary)
                   print("| 上游 | 结果 | 读取规则数 | 上游版本 |", file=summary)
                   print("| --- | --- | ---: | --- |", file=summary)
                   for source, (status, count, ref) in source_report.items():
-                      if source in SOURCES:
-                          provider = "本地快照" if local_sources else "Sukka"
+                      if source == 4:
+                          provider = "本地快照" if local_source else "Sukka"
                           name = f"{provider} · IPv{source}"
                       else:
                           name = f"Loyalsoldier · {source}.txt"
@@ -670,15 +649,15 @@ jobs:
               parser.add_argument("mode", choices=("check", "preview", "publish"))
               parser.add_argument("target", choices=("DIRECT", "REJECT"))
               parser.add_argument(
-                  "--sources", nargs=2, type=Path, metavar=("IPV4", "IPV6"),
-                  help="use local CIDR source snapshots in place of downloads",
+                  "--ipv4-source", type=Path, metavar="FILE",
+                  help="use a local IPv4 snapshot in place of the download",
               )
               args = parser.parse_args()
-              if args.sources and (args.mode == "check" or args.target != "DIRECT"):
-                  parser.error("--sources is only for DIRECT preview or publish")
+              if args.ipv4_source and (args.mode == "check" or args.target != "DIRECT"):
+                  parser.error("--ipv4-source is only for DIRECT preview or publish")
               target = DIRECT if args.target == "DIRECT" else REJECT
               summary = getenv("GITHUB_STEP_SUMMARY") if target == DIRECT and args.mode != "check" else None
-              source_report = dict.fromkeys((*DOMAIN_MINIMUMS, *SOURCES), ("未执行", None, None))
+              source_report = dict.fromkeys((*DOMAIN_MINIMUMS, 4), ("未执行", None, None))
               filter_report = {}
               runner_temp = getenv("RUNNER_TEMP")
               preview_reject = (Path(runner_temp) / "sg-preview-reject.list"
@@ -699,8 +678,8 @@ jobs:
                           elif reject_outcome and reject_outcome != "success":
                               reject_basis += "（本轮 REJECT 同步未成功）"
                           domains = sync_domains(domains, reject_path.read_bytes(), source_report, filter_report)
-                          baseline = sync_networks(baseline, args.sources, source_report)
-                      candidate = render_hosts(compact_hosts(domains)) + render_cidrcn(baseline)
+                          baseline = sync_ipv4(baseline, args.ipv4_source, source_report)
+                      candidate = render_hosts(compact_hosts(domains)) + render_ipv4(baseline)
                   elif args.mode == "check":
                       candidate = render_reject(normalize_reject(parse_reject(current)))
                   else:
@@ -730,7 +709,7 @@ jobs:
               finally:
                   if summary:
                       try:
-                          show_direct_report(summary, source_report, filter_report, args.sources, reject_basis)
+                          show_direct_report(summary, source_report, filter_report, args.ipv4_source, reject_basis)
                       except OSError as error:
                           print(f"Could not write DIRECT sync summary: {error}", file=sys.stderr)
               return 0
@@ -749,40 +728,13 @@ jobs:
 
       - name: Verify GLOBAI rule set
         shell: bash
-        env:
-          GLOBAI_SYNC_MODE: check
-        run: &sync_globai |
-          case "${GLOBAI_SYNC_MODE:-preview}" in
-            check) set -- --check ;;
-            preview) set -- ;;
-            publish) set -- --write ;;
-            *) echo 'Unknown GLOBAI sync mode' >&2; exit 1 ;;
-          esac
-          python3 - "$@" <<'PYTHON'
-          import argparse
-          from collections import Counter
-          from contextlib import contextmanager
-          from difflib import unified_diff
-          from hashlib import sha256
-          from html import escape
-          from http.client import IncompleteRead
+        run: |
+          python3 - <<'PYTHON'
           import ipaddress
-          import json
-          from os import environ
           from pathlib import Path
           import re
-          from ssl import SSLEOFError
-          import sys
-          from tempfile import NamedTemporaryFile
-          from time import sleep
-          from urllib.error import HTTPError, URLError
-          from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
-          ORIGIN = environ["GLOBAI_MAGICRULE_ORIGIN"]
-          INDEX_URL = f"{ORIGIN}/data/index/Surge.json"
-          ROOT = Path.cwd().resolve()
-          TARGET = ROOT / "RULE-SET/GLOBAI.list"
           HOST_TYPES = ("DOMAIN", "DOMAIN-SUFFIX")
           CIDR_TYPES = ("IP-CIDR", "IP-CIDR6")
           IP_TYPES = (*CIDR_TYPES, "IP-ASN")
@@ -790,108 +742,6 @@ jobs:
           LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
           HOSTNAME = re.compile(rf"{LABEL}(?:\.{LABEL})+")
           REVIEWED_URL_REGEX = r"https://www\.google\.com/.*continue=https://gemini\.google\.com.+"
-          V2FLY = "https://github.com/v2fly/domain-list-community"
-          VPSDANCE = "https://raw.githubusercontent.com/VPSDance/ai-proxy-rules/refs/heads/main/rules/surge"
-          CLASH_AI = "https://raw.githubusercontent.com/jinxinkai/clash-ai-rules/refs/heads/master"
-          RULE_SOURCES = {
-              "Anthropic": (environ["GLOBAI_ANTHROPIC_ID"],
-                            {V2FLY, f"{VPSDANCE}/anthropic.list", f"{CLASH_AI}/Anthropic.yaml"}),
-              "OpenAI": (environ["GLOBAI_OPENAI_ID"],
-                         {V2FLY, f"{VPSDANCE}/openai.list", f"{CLASH_AI}/OpenAI.yaml"}),
-              "Gemini": (environ["GLOBAI_GEMINI_ID"], {V2FLY}),
-              "Grok": (environ["GLOBAI_GROK_ID"], {V2FLY}),
-          }
-          MAX_RESPONSE_BYTES = 8 * 1024 * 1024
-          SYNC_ERRORS = (ValueError, OSError, KeyError, TypeError, AttributeError, IncompleteRead)
-
-
-          @contextmanager
-          def source_stage(source, stage):
-              try:
-                  yield
-              except SYNC_ERRORS as error:
-                  raise ValueError(f"{source} · {stage} · {error}") from error
-
-
-          class NoRedirect(HTTPRedirectHandler):
-              def redirect_request(self, req, fp, code, msg, headers, newurl):
-                  return None
-
-
-          def fetch(url):
-              request = Request(url, headers={"User-Agent": "SG-GlobalAI-Sync/1"})
-              opener = build_opener(NoRedirect)
-              for attempt in range(2):
-                  try:
-                      with opener.open(request, timeout=30) as response:
-                          if response.status != 200:
-                              raise ValueError(f"Expected HTTP 200, received {response.status}")
-                          data = response.read(MAX_RESPONSE_BYTES + 1)
-                      break
-                  except (URLError, ConnectionError, TimeoutError, IncompleteRead, SSLEOFError) as error:
-                      reason = error.reason if isinstance(error, URLError) else error
-                      temporary = (
-                          error.code in (408, 500, 502, 503, 504) if isinstance(error, HTTPError)
-                          else isinstance(reason, (ConnectionError, TimeoutError, IncompleteRead, SSLEOFError))
-                      )
-                      if attempt or not temporary:
-                          raise
-                      print(f"Temporary download failure, retrying in 3 seconds: {url} ({error})")
-                      sleep(3)
-              if len(data) > MAX_RESPONSE_BYTES:
-                  raise ValueError("Upstream response exceeds the size limit")
-              return data
-
-
-          def select_one(items, **fields):
-              matches = [item for item in items
-                         if all(item.get(k) == v for k, v in fields.items())]
-              if len(matches) != 1:
-                  raise ValueError("Could not identify exactly one matching resource")
-              return matches[0]
-
-
-          def magicrule_url(url, path_pattern):
-              if not re.fullmatch(re.escape(ORIGIN) + path_pattern, url):
-                  raise ValueError("Unexpected MagicRule resource URL")
-              return url
-
-
-          def read_source(index, name, rule_id, providers):
-              upstream = f"MagicRule {name}"
-              with source_stage(upstream, "读取清单"):
-                  row = select_one(index["rules"], id=rule_id, name=name)
-                  url = magicrule_url(row["manifest"], r"/data/rules/Surge/[0-9a-f]+/manifest\.json")
-                  manifest = json.loads(fetch(url))
-              with source_stage(upstream, "校验清单"):
-                  if manifest["client"] != "Surge" or manifest["rule"] != name:
-                      raise ValueError(f"Expected the Surge {name} manifest")
-                  if set(manifest["providers"]) != providers:
-                      raise ValueError("Upstream provider list changed. Review provenance before updating.")
-                  full = select_one(manifest["artifacts"], key="rules", role="full",
-                                    ext="list", empty=False, binary=False)
-                  url = magicrule_url(full["url"], rf"/data/_shared/artifacts/{re.escape(name)}_rules_[0-9a-f]+\.list")
-              with source_stage(upstream, "下载规则"):
-                  data = fetch(url)
-              with source_stage(upstream, "校验规则"):
-                  if sha256(data).hexdigest() != full["dedupe"]["bytes_sha256"]:
-                      raise ValueError("Download does not match its manifest SHA-256")
-                  rules = parse_rules(data.decode("utf-8-sig"), name)
-                  if len(rules) != manifest["total_line_count"] or Counter(r[0] for r in rules) != manifest["type_counts"]:
-                      raise ValueError("Rule counts do not match the manifest")
-              print(f"{name}: {len(rules):,} validated rules from {url}")
-              return rules
-
-
-          def read_sources():
-              with source_stage("MagicRule", "读取索引"):
-                  index = json.loads(fetch(INDEX_URL))
-                  if index["client"] != "Surge":
-                      raise ValueError("Expected the Surge index")
-              rules = []
-              for name, (rule_id, providers) in RULE_SOURCES.items():
-                  rules.extend(read_source(index, name, rule_id, providers))
-              return rules
 
 
           def parse_rules(text, source):
@@ -991,76 +841,12 @@ jobs:
               return "".join(",".join(rule) + "\n" for rule in rules)
 
 
-          def atomic_write(target, text):
-              with NamedTemporaryFile(dir=target.parent, mode="w", encoding="utf-8", delete=False) as temp:
-                  temporary = Path(temp.name)
-                  try:
-                      temp.write(text)
-                      temp.close()
-                      temporary.chmod(target.stat().st_mode & 0o777)
-                      temporary.replace(target)
-                  finally:
-                      temporary.unlink(missing_ok=True)
-
-
-          def sync(write, show_diff):
-              old_data = TARGET.read_bytes()
-              old_text = old_data.decode("utf-8-sig")
-              old, _, _, _ = normalize(parse_rules(old_text, "Current GLOBAI.list"))
-              source = read_sources()
-              rules, duplicates, covered, aggregated = normalize(source)
-              added = len(set(rules) - set(old))
-              removed = len(set(old) - set(rules))
-              print(f"Upstream: {len(source)}; duplicates: {duplicates}; covered domains: {covered}; "
-                    f"redundant or merged CIDRs: {aggregated}; output: {len(rules)}")
-              print(f"Compared with normalized repository rules: +{added}, -{removed}")
-              candidate = render(rules)
-              if old_data == candidate.encode("utf-8"):
-                  print("GLOBAI.list is up to date.")
-                  return
-
-              if show_diff:
-                  sys.stdout.writelines(unified_diff(old_text.splitlines(keepends=True),
-                                                     candidate.splitlines(keepends=True),
-                                                     "current/GLOBAI.list", "candidate/GLOBAI.list"))
-              if write:
-                  atomic_write(TARGET, candidate)
-                  print("Updated RULE-SET/GLOBAI.list.")
-              else:
-                  print("Preview complete. Candidate differs from the current file.")
-
-
-          def main():
-              parser = argparse.ArgumentParser(description="Merge and validate MagicRule's AI rule sets for Surge.")
-              mode = parser.add_mutually_exclusive_group()
-              mode.add_argument("--write", action="store_true", help="write RULE-SET/GLOBAI.list")
-              mode.add_argument("--check", action="store_true", help="validate the committed GLOBAI.list")
-              mode.add_argument("--diff", action="store_true", help="preview changes against RULE-SET/GLOBAI.list")
-              args = parser.parse_args()
-              try:
-                  if args.check:
-                      current = TARGET.read_bytes()
-                      rules, _, _, _ = normalize(parse_rules(current.decode("utf-8-sig"), "Current GLOBAI.list"))
-                      if current != render(rules).encode("utf-8"):
-                          raise ValueError("GLOBAI.list is not canonical")
-                      print("GLOBAI.list contains canonical rule lines only.")
-                  else:
-                      sync(args.write, args.diff)
-              except SYNC_ERRORS as error:
-                  print(f"GLOBAI sync failed: {error}", file=sys.stderr)
-                  if summary_path := environ.get("GITHUB_STEP_SUMMARY"):
-                      try:
-                          with Path(summary_path).open("a", encoding="utf-8") as failure_summary:
-                              detail = escape(" ".join(str(error).split())[:500])
-                              print(f"\n### GLOBAI.list · 失败详情\n\n<code>{detail}</code>\n", file=failure_summary)
-                      except OSError as summary_error:
-                          print(f"Could not write failure summary: {summary_error}", file=sys.stderr)
-                  return 1
-              return 0
-
-
-          if __name__ == "__main__":
-              sys.exit(main())
+          target = Path("RULE-SET/GLOBAI.list")
+          current = target.read_bytes()
+          rules, _, _, _ = normalize(parse_rules(current.decode("utf-8-sig"), target.name))
+          if current != render(rules).encode("utf-8"):
+              raise SystemExit(f"{target.name} is not canonical")
+          print(f"{target.name} contains canonical rule lines only.")
           PYTHON
 
   preview:
@@ -1072,10 +858,6 @@ jobs:
     timeout-minutes: 8
     steps:
       - *read_only_checkout
-      - name: Preview GLOBAI sync
-        shell: bash
-        run: *sync_globai
-
       - name: Preview REJECT sync
         id: preview_reject
         if: ${{ !cancelled() }}
@@ -1099,8 +881,8 @@ jobs:
           RULE_SYNC_REJECT_OUTCOME: ${{ steps.preview_reject.outcome }}
         run: *sync_rules
 
-  publish:
-    name: Sync GLOBAI
+  publish-reject:
+    name: Sync REJECT
     if: &can_publish >-
       !cancelled() &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
@@ -1111,7 +893,7 @@ jobs:
     permissions:
       contents: write
     env:
-      RULE_FILE: RULE-SET/GLOBAI.list
+      RULE_FILE: RULE-SET/REJECT.list
     steps:
       - &sync_start
         name: Record check start time
@@ -1125,12 +907,13 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
-      - name: Fetch and validate GLOBAI
+      - name: Fetch and validate REJECT
         id: generate
         shell: bash
         env:
-          GLOBAI_SYNC_MODE: publish
-        run: *sync_globai
+          RULE_SYNC_MODE: publish
+          RULE_SYNC_TARGET: REJECT
+        run: *sync_rules
       - &publish_rule
         name: Publish rule changes
         id: push
@@ -1220,29 +1003,6 @@ jobs:
                   print(f"\n发布提交 [`{published[:7]}`]({link})", file=summary)
               print(file=summary)
           PYTHON
-
-  publish-reject:
-    name: Sync REJECT
-    needs: publish
-    if: *can_publish
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    env:
-      RULE_FILE: RULE-SET/REJECT.list
-    steps:
-      - *sync_start
-      - *publish_checkout
-      - name: Fetch and validate REJECT
-        id: generate
-        shell: bash
-        env:
-          RULE_SYNC_MODE: publish
-          RULE_SYNC_TARGET: REJECT
-        run: *sync_rules
-      - *publish_rule
-      - *summarize_rule
 
   publish-direct:
     name: Sync DIRECT
