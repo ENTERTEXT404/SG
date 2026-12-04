@@ -1,3 +1,4 @@
+DOMAIN,hatch.ecto1.ai
 DOMAIN,qanything.ai
 DOMAIN,q-developer-integration.us-east-1.api.aws
 DOMAIN,bailian.console.aliyun.com
@@ -20,9 +21,13 @@ DOMAIN,sydney.bing.com
 DOMAIN,browser-intake-datadoghq.com
 DOMAIN,browser-intake-us5-datadoghq.com
 DOMAIN,api.cloudflare.com
+DOMAIN,meta.hpke-keys.privacy-gateway.cloudflare.com
+DOMAIN,meta.privacy-gateway.cloudflare.com
 DOMAIN,static.cloudflareinsights.com
 DOMAIN,pplx-res.cloudinary.com
 DOMAIN,http-intake.logs.us5.datadoghq.com
+DOMAIN,meta-ohttp-config-prod.fastly-edge.com
+DOMAIN,meta-ohttp-relay-prod.fastly-edge.com
 DOMAIN,api.github.com
 DOMAIN,copilot-workspace.githubnext.com
 DOMAIN,copilot-proxy.githubusercontent.com
@@ -45,9 +50,6 @@ DOMAIN,notebooklm-pa.googleapis.com
 DOMAIN,daily-cloudcode-pa.sandbox.googleapis.com
 DOMAIN,storage.googleapis.com
 DOMAIN,odc.officeapps.live.com
-DOMAIN,developer.meta.com
-DOMAIN,ai.developer.meta.com
-DOMAIN,llama.developer.meta.com
 DOMAIN,self.events.data.microsoft.com
 DOMAIN,location.microsoft.com
 DOMAIN,api.minimaxi.com
@@ -75,6 +77,8 @@ DOMAIN,gateway.bingviz.microsoftapp.net
 DOMAIN,copilotprodattachments.blob.core.windows.net
 DOMAIN,openaiassets.blob.core.windows.net
 DOMAIN,openaicomproductionae4b.blob.core.windows.net
+DOMAIN,m.stripe.network
+DOMAIN,node.hatch.one
 DOMAIN-SUFFIX,arena.ai
 DOMAIN-SUFFIX,artificialanalysis.ai
 DOMAIN-SUFFIX,bfl.ai
@@ -201,6 +205,7 @@ DOMAIN-SUFFIX,lf3-static.bytednsdoc.com
 DOMAIN-SUFFIX,bytegate-sg.byteintlapi.com
 DOMAIN-SUFFIX,tron-sg.bytelemon.com
 DOMAIN-SUFFIX,byteoversea.com
+DOMAIN-SUFFIX,cdninstagram.com
 DOMAIN-SUFFIX,chat.com
 DOMAIN-SUFFIX,chatbotclaude.com
 DOMAIN-SUFFIX,chatgpt.com
@@ -241,11 +246,14 @@ DOMAIN-SUFFIX,diabrowser.com
 DOMAIN-SUFFIX,dola.com
 DOMAIN-SUFFIX,doudou.com
 DOMAIN-SUFFIX,dreamgen.com
+DOMAIN-SUFFIX,ecto1usercontent.com
 DOMAIN-SUFFIX,elevenlabs.com
 DOMAIN-SUFFIX,elevenlabsusercontent.com
 DOMAIN-SUFFIX,envato.com
 DOMAIN-SUFFIX,envato-static.com
 DOMAIN-SUFFIX,envatousercontent.com
+DOMAIN-SUFFIX,facebook.com
+DOMAIN-SUFFIX,fbsbx.com
 DOMAIN-SUFFIX,githubcopilot.com
 DOMAIN-SUFFIX,aistudio.google.com
 DOMAIN-SUFFIX,antigravity.google.com
@@ -278,16 +286,17 @@ DOMAIN-SUFFIX,gemini.gstatic.com
 DOMAIN-SUFFIX,hailuoai.com
 DOMAIN-SUFFIX,heygen.com
 DOMAIN-SUFFIX,identrust.com
+DOMAIN-SUFFIX,instagram.com
 DOMAIN-SUFFIX,intercomcdn.com
 DOMAIN-SUFFIX,kimi.com
 DOMAIN-SUFFIX,langchain.com
 DOMAIN-SUFFIX,launchdarkly.com
+DOMAIN-SUFFIX,link.com
 DOMAIN-SUFFIX,llama.com
 DOMAIN-SUFFIX,magnific.com
 DOMAIN-SUFFIX,manuscdn.com
 DOMAIN-SUFFIX,marscode.com
-DOMAIN-SUFFIX,ai.meta.com
-DOMAIN-SUFFIX,aidemos.meta.com
+DOMAIN-SUFFIX,meta.com
 DOMAIN-SUFFIX,metaaiusercontent.com
 DOMAIN-SUFFIX,metaaivm.com
 DOMAIN-SUFFIX,miaibox.com
@@ -300,6 +309,7 @@ DOMAIN-SUFFIX,nousresearch.com
 DOMAIN-SUFFIX,oaistatic.com
 DOMAIN-SUFFIX,oaistatsig.com
 DOMAIN-SUFFIX,oaiusercontent.com
+DOMAIN-SUFFIX,oculuscdn.com
 DOMAIN-SUFFIX,ollama.com
 DOMAIN-SUFFIX,openai.com
 DOMAIN-SUFFIX,perplexity.com
@@ -327,6 +337,7 @@ DOMAIN-SUFFIX,yuanbao.tencent.com
 DOMAIN-SUFFIX,yuanqi.tencent.com
 DOMAIN-SUFFIX,tongyi.com
 DOMAIN-SUFFIX,udio.com
+DOMAIN-SUFFIX,whatsapp.com
 DOMAIN-SUFFIX,windsurf.com
 DOMAIN-SUFFIX,stitch.withgoogle.com
 DOMAIN-SUFFIX,grok.x.com
@@ -352,6 +363,7 @@ DOMAIN-SUFFIX,lovable.dev
 DOMAIN-SUFFIX,openspec.dev
 DOMAIN-SUFFIX,replit.dev
 DOMAIN-SUFFIX,v0.dev
+DOMAIN-SUFFIX,meta-agents-apps.workers.dev
 DOMAIN-SUFFIX,zed.dev
 DOMAIN-SUFFIX,diabrowser.engineering
 DOMAIN-SUFFIX,interface.feedback
@@ -388,6 +400,8 @@ DOMAIN-SUFFIX,algolia.net
 DOMAIN-SUFFIX,openaiapi-site.azureedge.net
 DOMAIN-SUFFIX,openai.com.cdn.cloudflare.net
 DOMAIN-SUFFIX,cozeapp.net
+DOMAIN-SUFFIX,facebook.net
+DOMAIN-SUFFIX,fbcdn.net
 DOMAIN-SUFFIX,openaicom.imgix.net
 DOMAIN-SUFFIX,grazie.aws.intellij.net
 DOMAIN-SUFFIX,liveperson.net
@@ -400,6 +414,7 @@ DOMAIN-SUFFIX,observeit.net
 DOMAIN-SUFFIX,poecdn.net
 DOMAIN-SUFFIX,statsigapi.net
 DOMAIN-SUFFIX,themeforest.net
+DOMAIN-SUFFIX,whatsapp.net
 DOMAIN-SUFFIX,bolt.new
 DOMAIN-SUFFIX,claude.new
 DOMAIN-SUFFIX,mcpservertest.online
