@@ -188,10 +188,10 @@ jobs:
                       )
                       if not retry or attempt or not temporary:
                           raise
-                      print(f"Temporary download failure, retrying in 3 seconds: {url} ({error})")
+                      print(f"下载暂时失败，3 秒后重试：{url}（{error}）")
                       sleep(3)
               if len(data) > limit:
-                  raise ValueError(f"response exceeds the size limit: {url}")
+                  raise ValueError(f"响应超过大小上限：{url}")
               return data
 
 
@@ -199,22 +199,22 @@ jobs:
               with source_stage(upstream, "读取版本"):
                   ref = json.loads(fetch(url, 64 * 1024))["object"]["sha"]
                   if not re.fullmatch(r"[0-9a-f]{40}", ref):
-                      raise ValueError(f"invalid {upstream} commit")
+                      raise ValueError(f"{upstream} 的提交 SHA 无效")
               return ref
 
 
           def parse_network(value, version):
               if "%" in value or not re.search(r"/[0-9]+$", value):
-                  raise ValueError("expected a CIDR with a numeric prefix length")
+                  raise ValueError("CIDR 必须使用数字前缀长度")
               network = ipaddress.ip_network(value)
               if network.version != version or not network.prefixlen:
-                  raise ValueError(f"expected an IPv{version} network narrower than /0")
+                  raise ValueError(f"必须使用前缀长度大于 0 的 IPv{version} 网段")
               return network
 
 
           def parse_rules(data, version, require_size):
               if len(data) > MAX_BYTES:
-                  raise ValueError("source exceeds the size limit")
+                  raise ValueError("来源文件超过大小上限")
 
               sizes = []
               valid = []
@@ -236,15 +236,15 @@ jobs:
                             (len(fields) == 2 or fields[2:] == ["no-resolve"])):
                           value = fields[1]
                       else:
-                          raise ValueError("unexpected rule type, policy or option")
+                          raise ValueError("规则类型、策略或选项不符合预期")
                       valid.append(parse_network(value, version))
                   except ValueError as error:
-                      raise ValueError(f"line {number}: {error}") from error
+                      raise ValueError(f"第 {number} 行：{error}") from error
 
               if (require_size or sizes) and sizes != [total]:
-                  raise ValueError(f"source size header disagrees with the {total} rule lines")
+                  raise ValueError(f"来源文件头标注的条数与实际 {total} 条规则不符")
               if not valid:
-                  raise ValueError("source has no valid CIDRs for this address family")
+                  raise ValueError("来源中没有该地址族的有效 CIDR")
               return valid, total - len(valid)
 
 
@@ -265,17 +265,16 @@ jobs:
                   excluded = ipaddress.ip_network(cidr)
                   networks = [part for network in networks for part in subtract(network, excluded)]
               if not networks:
-                  raise ValueError("no CIDRs remain after exclusions")
+                  raise ValueError("排除指定网段后没有剩余 CIDR")
 
               result = sorted(ipaddress.collapse_addresses(networks))
               excluded_addresses = sum(net.num_addresses for net in upstream) - sum(
                   net.num_addresses for net in result
               )
               print(
-                  f"IPv{version}: {len(valid)} valid, {ignored} ignored, "
-                  f"{len(valid) - len(unique)} duplicates, {len(unique) - len(upstream)} "
-                  f"redundant or merged, {excluded_addresses} excluded addresses, "
-                  f"{len(result)} published CIDRs"
+                  f"IPv{version}: 有效 {len(valid)} 条，忽略 {ignored} 条，"
+                  f"重复 {len(valid) - len(unique)} 条，冗余或合并 {len(unique) - len(upstream)} 条，排除 {excluded_addresses} 个地址，"
+                  f"发布 {len(result)} 条 CIDR"
               )
               return result, len(valid)
 
@@ -292,13 +291,13 @@ jobs:
                       in_cidrs = True
                       networks.append(parse_network(value, 4))
                   elif kind == "IP-CIDR6":
-                      raise ValueError(f"DIRECT line {number}: IPv6 CIDRs are not supported")
+                      raise ValueError(f"DIRECT 第 {number} 行：不支持 IPv6 CIDR")
                   elif in_cidrs or not comma:
-                      raise ValueError(f"DIRECT line {number}: expected domain rules before CIDRs")
+                      raise ValueError(f"DIRECT 第 {number} 行：域名规则应排在 CIDR 之前")
                   else:
                       domains.add(parse_host(kind, value))
               if not domains or not networks or networks != sorted(ipaddress.collapse_addresses(networks)):
-                  raise ValueError("DIRECT must contain domains and IPv4 CIDRs, sorted and aggregated")
+                  raise ValueError("DIRECT 必须包含已排序的域名和已排序、合并的 IPv4 CIDR")
               return domains, networks
 
 
@@ -310,13 +309,13 @@ jobs:
               union_size = sum(n.num_addresses for n in ipaddress.collapse_addresses(old + new))
               added = union_size - old_size
               removed = union_size - new_size
-              print(f"IPv{version} vs published: {old_count} -> {new_count} CIDRs, "
-                    f"+{added:,} / -{removed:,} addresses")
+              print(f"IPv{version} 与已发布版本相比：CIDR 从 {old_count} 条变为 {new_count} 条，"
+                    f"新增 {added:,} 个地址，移除 {removed:,} 个地址")
 
 
           def write_if_changed(target, data):
               if target.exists() and target.read_bytes() == data:
-                  print(f"{target.name} is up to date.")
+                  print(f"{target.name} 无变化。")
                   return
 
               mode = target.stat().st_mode & 0o777 if target.exists() else 0o644
@@ -329,7 +328,7 @@ jobs:
                       path.replace(target)
                   finally:
                       path.unlink(missing_ok=True)
-              print(f"Updated {target.name}.")
+              print(f"已更新 {target.name}。")
 
 
           def sync_ipv4(baseline, local_source, source_report):
@@ -374,7 +373,7 @@ jobs:
           def parse_host(kind, value):
               name = value.lower()
               if kind not in HOST_TYPES or not value.isascii() or len(name) > 253 or not HOSTNAME.fullmatch(name):
-                  raise ValueError("invalid domain rule")
+                  raise ValueError("域名规则无效")
               return kind, name
 
 
@@ -408,13 +407,13 @@ jobs:
                       try:
                           rules = {parse_host(*line.split(",", 1)) for _, line in checked_lines(data)}
                       except (TypeError, ValueError) as error:
-                          raise ValueError("expected DOMAIN or DOMAIN-SUFFIX") from error
+                          raise ValueError("规则类型必须是 DOMAIN 或 DOMAIN-SUFFIX") from error
                       if len(rules) < minimum:
                           source_report[source] = ("已读取 · 数量低于下限", len(rules), ref)
-                          raise ValueError(f"{source}.txt has only {len(rules)} rules. Expected at least {minimum}")
+                          raise ValueError(f"{source}.txt 只有 {len(rules)} 条规则，低于至少 {minimum} 条的要求")
                   source_report[source] = ("校验通过", len(rules), ref)
                   source_rules[source] = rules
-                  print(f"{source}.txt @ {ref[:12]}: {len(rules):,} unique domain rules")
+                  print(f"{source}.txt @ {ref[:12]}: {len(rules):,} 条去重后的域名规则")
               return source_rules
 
 
@@ -435,15 +434,15 @@ jobs:
                           version = IP_VERSIONS[kind]
                           networks[version].append(parse_network(fields[1], version))
                       else:
-                          raise ValueError("unsupported rule type, policy or option")
+                          raise ValueError("不支持的规则类型、策略或选项")
                   except ValueError as error:
-                      raise ValueError(f"REJECT line {number}: {error}") from error
+                      raise ValueError(f"REJECT 第 {number} 行：{error}") from error
               if upstream:
                   sizes = re.findall(rb"(?m)^#Total lines:[ \t]*([0-9]+)[ \t]*\r?$", data)
                   if len(sizes) != 1 or int(sizes[0]) != count:
-                      raise ValueError("AWAvenue rule count does not match the source header")
+                      raise ValueError("AWAvenue 实际规则条数与文件头标注不符")
               if not hosts:
-                  raise ValueError("REJECT has no domain rules")
+                  raise ValueError("REJECT 中没有域名规则")
               return hosts, keywords, networks
 
 
@@ -469,8 +468,8 @@ jobs:
               with source_stage("AWAvenue", "校验规则"):
                   new = normalize_reject(parse_reject(data, upstream=True))
               hosts, keywords, networks = new
-              tracked_changes("REJECT domains", old_hosts, hosts)
-              tracked_changes("REJECT keywords", {("DOMAIN-KEYWORD", word) for word in old_keywords},
+              tracked_changes("REJECT 域名规则", old_hosts, hosts)
+              tracked_changes("REJECT 关键词规则", {("DOMAIN-KEYWORD", word) for word in old_keywords},
                               {("DOMAIN-KEYWORD", word) for word in keywords})
               for version, kind in RULE_TYPES.items():
                   tracked_changes(f"REJECT IPv{version}", {(kind, str(net)) for net in old_networks[version]},
@@ -504,10 +503,10 @@ jobs:
                   response = json.loads(fetch(f"{MEASUREMENTS}?{params}", timeout=20, retry=False))
                   return "supported" if measurement_support(response["results"], host, since) else "insufficient"
               except HTTPError as error:
-                  print(f"OONI {host}: measurement lookup unavailable ({error})")
+                  print(f"OONI {host}: 无法查询检测数据（{error}）")
                   return "rate_limited" if error.code == 429 else "unavailable"
               except (OSError, ValueError, TypeError, AttributeError, KeyError, IncompleteRead) as error:
-                  print(f"OONI {host}: measurement lookup unavailable ({error})")
+                  print(f"OONI {host}: 无法查询检测数据（{error}）")
                   return "unavailable"
 
 
@@ -519,7 +518,7 @@ jobs:
               except FileNotFoundError:
                   return {}
               except (OSError, ValueError) as error:
-                  print(f"Could not read OONI cache: {error}")
+                  print(f"无法读取 OONI 缓存：{error}")
                   return {}
               if not isinstance(data, dict) or data.get("since") != since.isoformat():
                   return {}
@@ -540,7 +539,7 @@ jobs:
                       with Path(output_path).open("a", encoding="utf-8") as output:
                           print("ooni_cache_updated=true", file=output)
               except OSError as error:
-                  print(f"Could not save OONI cache: {error}")
+                  print(f"无法保存 OONI 缓存：{error}")
 
 
           def query_ooni(hosts, since):
@@ -576,11 +575,11 @@ jobs:
               parents = suffixes(incoming)
               allowed, conflicts = remove_reject_conflicts(old | incoming, reject)
               for kind, name in sorted(conflicts):
-                  print(f"Skip {kind},{name}: covered by REJECT")
+                  print(f"跳过 {kind},{name}：已被 REJECT 覆盖")
               incoming &= allowed
               retained = {rule for rule in old & allowed if rule in incoming or in_suffix(rule, parents)}
               old, retained = compact_hosts(old), compact_hosts(retained)
-              tracked_changes("DIRECT existing domains", old, retained)
+              tracked_changes("DIRECT 已有的域名规则", old, retained)
               retained_parents = suffixes(retained)
               approved, pending = set(), []
               covered = skipped = preapproved = 0
@@ -592,12 +591,12 @@ jobs:
                   if rule in sources["private"] or rule in DIRECT_EXTRAS:
                       preapproved += 1
                       approved.add(rule)
-                      print(f"Accept {kind},{name}: private or explicitly maintained")
+                      print(f"保留 {kind},{name}：属于私有域名或明确维护的条目")
                   elif kind == "DOMAIN" and "." in name:
                       pending.append(rule)
                   else:
                       skipped += 1
-                      print(f"Skip {kind},{name}: no evidence for the entire suffix")
+                      print(f"跳过 {kind},{name}：缺少覆盖整个域名后缀的检测数据")
               outcomes = dict.fromkeys(("supported", "insufficient", "unavailable"), 0)
               deferred = len(pending)
               rate_limited = False
@@ -633,18 +632,18 @@ jobs:
                       outcomes[outcome] += 1
                       if outcome == "supported":
                           approved.add(rule)
-                          detail = "mainland measurement criteria met"
+                          detail = "中国大陆的检测数据满足条件"
                       elif outcome == "unavailable":
-                          detail = "mainland measurement lookup unavailable"
+                          detail = "无法查询中国大陆的检测数据"
                       else:
-                          detail = "insufficient mainland measurements"
+                          detail = "中国大陆的检测数据不足"
                       if rule[1] in cached:
-                          detail += " (cached)"
-                      print(f"{'Accept' if outcome == 'supported' else 'Skip'} {','.join(rule)}: {detail}")
+                          detail += "（来自缓存）"
+                      print(f"{'保留' if outcome == 'supported' else '跳过'} {','.join(rule)}: {detail}")
                   if deferred:
-                      print(f"Deferred {deferred} new domains to a later lookup window")
+                      print(f"{deferred} 个新域名留到后续批次检查")
               result = compact_hosts(retained | approved)
-              tracked_changes("DIRECT published domains", old, result)
+              tracked_changes("DIRECT 已发布的域名规则", old, result)
               filter_report.update({
                   "未出现在现有名单的域名规则（去重后）": new_candidates,
                   "被 REJECT 覆盖（含现有规则）": len(conflicts),
@@ -689,16 +688,16 @@ jobs:
 
 
           def main():
-              parser = argparse.ArgumentParser(description="Generate validated Surge DIRECT and REJECT rule sets.")
+              parser = argparse.ArgumentParser(description="生成并校验 Surge 的 DIRECT 和 REJECT 规则集。")
               parser.add_argument("mode", choices=("check", "preview", "publish"))
               parser.add_argument("target", choices=("DIRECT", "REJECT"))
               parser.add_argument(
                   "--ipv4-source", type=Path, metavar="FILE",
-                  help="use a local IPv4 snapshot in place of the download",
+                  help="使用本地 IPv4 快照代替下载",
               )
               args = parser.parse_args()
               if args.ipv4_source and (args.mode == "check" or args.target != "DIRECT"):
-                  parser.error("--ipv4-source is only for DIRECT preview or publish")
+                  parser.error("--ipv4-source 仅适用于 DIRECT 的 preview 或 publish 模式")
               target = DIRECT if args.target == "DIRECT" else REJECT
               summary = getenv("GITHUB_STEP_SUMMARY") if target == DIRECT and args.mode != "check" else None
               source_report = dict.fromkeys((*DOMAIN_MINIMUMS, 4), ("未执行", None, None))
@@ -734,31 +733,31 @@ jobs:
 
                   if args.mode == "check":
                       if current != candidate:
-                          raise ValueError(f"{target.name} must contain canonical rules only, with no comments or blank lines")
-                      print(f"{target.name} contains canonical rule lines only.")
+                          raise ValueError(f"{target.name} 必须只包含规范格式的规则行，不得包含注释或空行")
+                      print(f"{target.name} 的规则格式校验通过。")
                   elif args.mode == "publish":
                       write_if_changed(target, candidate)
                   else:
                       if target == REJECT and preview_reject is not None:
                           write_if_changed(preview_reject, candidate)
-                      state = "is up to date" if current == candidate else "would change"
-                      print(f"{target.name} {state}.")
+                      state = "无变化" if current == candidate else "有待发布的变更"
+                      print(f"{target.name} {state}。")
               except SYNC_ERRORS as error:
-                  print(f"{target.name} sync failed: {error}", file=sys.stderr)
+                  print(f"{target.name} 同步失败：{error}", file=sys.stderr)
                   if summary_path := getenv("GITHUB_STEP_SUMMARY"):
                       try:
                           with Path(summary_path).open("a", encoding="utf-8") as failure_summary:
                               detail = escape(" ".join(str(error).split())[:500])
                               print(f"\n### {target.name} · 失败详情\n\n<code>{detail}</code>\n", file=failure_summary)
                       except OSError as summary_error:
-                          print(f"Could not write failure summary: {summary_error}", file=sys.stderr)
+                          print(f"无法写入失败摘要：{summary_error}", file=sys.stderr)
                   return 1
               finally:
                   if summary:
                       try:
                           show_direct_report(summary, source_report, filter_report, args.ipv4_source, reject_basis)
                       except OSError as error:
-                          print(f"Could not write DIRECT sync summary: {error}", file=sys.stderr)
+                          print(f"无法写入 DIRECT 同步摘要：{error}", file=sys.stderr)
               return 0
 
 

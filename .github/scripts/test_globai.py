@@ -47,7 +47,7 @@ class GlobaiTests(unittest.TestCase):
     def test_address_growth_is_checked_even_when_rule_count_stays_flat(self):
         old = {("IP-CIDR", "8.8.8.0/32", "no-resolve")}
         fresh = {("IP-CIDR", "8.8.8.0/24", "no-resolve")}
-        with self.assertRaisesRegex(ValueError, "address coverage"):
+        with self.assertRaisesRegex(ValueError, "覆盖的地址数量变化异常"):
             sync.check_change(old, fresh)
 
     def test_disallowed_invalid_and_redundant_rules(self):

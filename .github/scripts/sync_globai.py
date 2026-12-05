@@ -1,9 +1,7 @@
-"""Maintain official GLOBAI rules. Preview by default; only publish writes rules.
+"""维护 GLOBAI 官方规则。默认仅预览，只有 publish 模式会写入规则。
 
-The manifest owns exact published lines, never a prefix or an entire rule type.
-To take a managed rule over manually, keep its list line and remove its manifest
-entry in the same change. Review unusually large upstream changes against the
-official source before updating the list and manifest together.
+归属清单逐条记录已发布的规则。要改为人工维护，请保留规则行，并在同一次变更中
+从归属清单移除对应条目。若上游变化异常，请对照官方来源复核后再一起更新规则和归属清单。
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -37,7 +35,7 @@ def fetch(url):
     with urlopen(Request(url, headers={"User-Agent": "SG-GLOBAI/1"}), timeout=25) as response:
         data = response.read(limit + 1)
     if not data or len(data) > limit:
-        raise ValueError("empty or oversized response")
+        raise ValueError("响应为空或超过大小上限")
     return data.decode("utf-8-sig")
 
 
@@ -46,14 +44,14 @@ def ip_rules(entries, minimum_prefix):
     networks = set()
     for version, value in entries:
         if not re.fullmatch(r"[0-9a-fA-F:.]+/[0-9]{1,3}", value):
-            raise ValueError(f"invalid CIDR: {value!r}")
+            raise ValueError(f"CIDR 无效：{value!r}")
         net = ipaddress.ip_network(value)
         if (net.version != version or net.prefixlen < minimum_prefix[version]
                 or not net.is_global or net.is_multicast):
-            raise ValueError(f"unexpected network: {net}")
+            raise ValueError(f"网段不符合要求：{net}")
         networks.add(net)
     if not networks:
-        raise ValueError("empty IP source")
+        raise ValueError("IP 来源没有数据")
     rules = set()
     for version, kind in zip((4, 6), CIDR_TYPES):
         source = {net for net in networks if net.version == version}
@@ -62,9 +60,9 @@ def ip_rules(entries, minimum_prefix):
         for merged in collapsed:
             constituents = [net for net in source if net.subnet_of(merged)]
             if list(ipaddress.collapse_addresses(constituents)) != [merged]:
-                raise ValueError(f"lossy CIDR merge: {merged}")
+                raise ValueError(f"CIDR 合并扩大了覆盖范围：{merged}")
         if not all(any(net.subnet_of(merged) for merged in collapsed) for net in source):
-            raise ValueError("CIDR merge omitted source addresses")
+            raise ValueError("CIDR 合并遗漏了来源地址")
         rules.update((kind, str(net), "no-resolve") for net in collapsed)
     return rules
 
@@ -75,7 +73,7 @@ def voice_rules(data):
     entries = []
     for row in prefixes:
         if not isinstance(row, dict) or len(row) != 1:
-            raise ValueError("unexpected OpenAI prefix record")
+            raise ValueError("OpenAI 前缀条目格式不符合预期")
         key, value = next(iter(row.items()))
         entries.append((versions[key], value))
     return ip_rules(entries, {4: 24, 6: 64})
@@ -84,15 +82,15 @@ def voice_rules(data):
 def anthropic_rules(data):
     match = re.search(r"(?ms)^## Inbound IP addresses[ \t]*\n(.*?)^## Outbound IP addresses\s*$", data)
     if not match:
-        raise ValueError("missing Anthropic inbound section")
+        raise ValueError("缺少 Anthropic 入站地址章节")
     sections = re.split(r"(?m)^### IPv([46])[ \t]*$", match[1])
     if sections[1::2] != ["4", "6"]:
-        raise ValueError("unexpected Anthropic address families")
+        raise ValueError("Anthropic 的 IP 地址族不符合预期")
     entries = []
     for version, body in zip(sections[1::2], sections[2::2]):
         values = re.findall(r"(?m)^`([^`]+)`[ \t]*$", body)
         if not values or re.sub(r"(?m)^`[^`]+`[ \t]*$", "", body).strip():
-            raise ValueError("unexpected Anthropic CIDR format")
+            raise ValueError("Anthropic CIDR 格式不符合预期")
         entries.extend((int(version), value) for value in values)
     return ip_rules(entries, {4: 16, 6: 32})
 
@@ -100,20 +98,20 @@ def anthropic_rules(data):
 def bedrock_rules(general, availability, inference):
     section = re.search(r'(?s)<h2 id="bedrock_region">.*?(?=<h2 id="limits_bedrock">)', general)
     if not section:
-        raise ValueError("missing AWS Bedrock endpoint tables")
+        raise ValueError("缺少 AWS Bedrock 端点表")
     hostname = (r"\bbedrock(?:-[a-z0-9-]+)?\.[a-z0-9-]+\."
                 r"(?:amazonaws\.com(?:\.cn)?|api\.aws)\b")
     names = set(re.findall(hostname, section[0]))
     for service in ("bedrock", "bedrock-runtime", "bedrock-agent",
                     "bedrock-agent-runtime", "bedrock-data-automation", "bedrock-data-automation-runtime"):
         if not any(name.startswith(service + ".") for name in names):
-            raise ValueError(f"missing AWS General Reference endpoints for {service}")
+            raise ValueError(f"AWS 通用参考中缺少 {service} 的端点")
 
     # AWS publishes the inference hostname templates separately from regional availability.
     templates = ("bedrock-runtime.{region}.amazonaws.com", "bedrock-mantle.{region}.api.aws")
     inference_text = re.sub(r"<[^>]+>", "", inference)
     if any(host not in inference_text for host in templates):
-        raise ValueError("AWS inference hostname templates changed")
+        raise ValueError("AWS 推理端点的主机名模板已变更")
     regions = set()
     mantle = set()
     for table in re.findall(r"(?s)<table\b[^>]*>(.*?)</table>", availability):
@@ -121,18 +119,18 @@ def bedrock_rules(general, availability, inference):
         if [re.sub(r"<[^>]+>", "", cell).strip() for cell in headings] != [
             "Region", "bedrock-runtime", "bedrock-mantle",
         ]:
-            raise ValueError("AWS regional table columns changed")
+            raise ValueError("AWS 区域表的列已变更")
         rows = re.findall(r"(?s)<tr>(.*?)</tr>", table)
         if len(rows) < 2:
-            raise ValueError("empty AWS regional table")
+            raise ValueError("AWS 区域表为空")
         for row in rows[1:]:
             cells = re.findall(r"(?s)<td\b[^>]*>(.*?)</td>", row)
             if len(cells) != 3:
-                raise ValueError("invalid AWS availability row")
+                raise ValueError("AWS 可用性表中有无效条目")
             region = re.match(r'<code class="code">([a-z]{2}(?:-[a-z0-9]+)+-\d+)</code>', cells[0])
             flags = [re.search(r'alt="(supported|not-supported)"', cell) for cell in cells[1:]]
             if not region or not all(flags) or region[1] in regions:
-                raise ValueError("invalid or duplicate AWS region")
+                raise ValueError("AWS 区域无效或重复")
             regions.add(region[1])
             for template, flag in zip(templates, flags):
                 if flag[1] == "supported":
@@ -142,7 +140,7 @@ def bedrock_rules(general, availability, inference):
                     if template == templates[1]:
                         mantle.add(host)
     if not mantle:
-        raise ValueError("missing AWS Mantle endpoints")
+        raise ValueError("缺少 AWS Mantle 端点")
     return {("DOMAIN", name) for name in names}
 
 
@@ -172,10 +170,10 @@ def load():
     rules = parse_rules(current, TARGET.name)
     validate(rules)
     if render(rules) != current:
-        raise ValueError("GLOBAI is not canonical")
+        raise ValueError("GLOBAI 规则格式不规范")
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if set(data) != set(SOURCES):
-        raise ValueError("unexpected ownership sources")
+        raise ValueError("归属清单中的来源不符合预期")
     owned = {name: set(parse_rules("\n".join(lines), name)) for name, lines in data.items()}
     current_rules = set(rules)
     claimed = set()
@@ -184,26 +182,26 @@ def load():
         if (any(rule[0] not in kinds for rule in source_rules)
                 or not source_rules <= current_rules or claimed & source_rules
                 or len(source_rules) != len(data[name])):
-            raise ValueError(f"invalid ownership: {name}")
+            raise ValueError(f"规则归属无效：{name}")
         claimed.update(source_rules)
     return current_rules - claimed, owned
 
 
 def check_change(old, fresh):
     if not fresh:
-        raise ValueError("empty source")
+        raise ValueError("来源没有数据")
     for kind in {rule[0] for rule in old | fresh}:
         previous = {rule for rule in old if rule[0] == kind}
         incoming = {rule for rule in fresh if rule[0] == kind}
         limit = max(2, len(previous) // 4)
         if (previous and not incoming) or max(len(previous - incoming), len(incoming - previous)) > limit:
-            raise ValueError(f"unexpected {kind} change (+{len(incoming - previous)} / "
-                             f"-{len(previous - incoming)}; limit {limit})")
+            raise ValueError(f"{kind} 规则变更异常（新增 {len(incoming - previous)} 条，"
+                             f"移除 {len(previous - incoming)} 条，单项上限 {limit} 条）")
         if kind in CIDR_TYPES:
             old_count = sum(ipaddress.ip_network(rule[1]).num_addresses for rule in previous)
             new_count = sum(ipaddress.ip_network(rule[1]).num_addresses for rule in incoming)
             if new_count * 4 > old_count * 5 or new_count * 4 < old_count * 3:
-                raise ValueError(f"unexpected {kind} address coverage ({old_count} → {new_count})")
+                raise ValueError(f"{kind} 覆盖的地址数量变化异常（{old_count} → {new_count}）")
 
 
 def report(label, details):
@@ -233,7 +231,7 @@ def sync(manual, owned, publish):
             suffixes = {value for kind, value, *_ in manual if kind == "DOMAIN-SUFFIX"}
             candidate = {rule for rule in fresh - manual if not covered_by(rule, suffixes)}
             if not candidate:
-                raise ValueError("no owned rules would remain")
+                raise ValueError("变更后该来源将没有归属规则")
             others = set().union(*(rules for key, rules in owned.items() if key != name))
             validate(list(manual) + list(others) + list(candidate))
             owned[name] = candidate
@@ -253,7 +251,7 @@ def upstream_rules(data):
     rules = {line.strip() for line in data.splitlines()
              if line.strip() and not line.lstrip().startswith(("#", ";", "//"))}
     if not rules or any(not re.fullmatch(r"[A-Z][A-Z0-9-]*,.+", line) for line in rules):
-        raise ValueError("empty or malformed third-party rule set")
+        raise ValueError("第三方规则集为空或格式有误")
     return rules
 
 
@@ -267,7 +265,7 @@ def upstream_report(directory):
             if snapshot.exists():
                 old = upstream_rules(snapshot.read_text(encoding="utf-8"))
                 if not len(old) * 3 <= len(new) * 4 <= len(old) * 5:
-                    raise ValueError("unexpected third-party rule count")
+                    raise ValueError("第三方规则条数变化异常")
                 report(name, diff(old, new))
             else:
                 report(name, f"首次抓取成功，已记录 {len(new)} 条规则作为比较基准。")
@@ -313,7 +311,7 @@ def main():
     args = parser.parse_args()
     if args.mode == "upstream":
         if args.snapshots is None:
-            parser.error("upstream requires --snapshots")
+            parser.error("upstream 模式必须指定 --snapshots")
         return upstream_report(args.snapshots)
     manual, owned = load()
     if args.mode == "check":
