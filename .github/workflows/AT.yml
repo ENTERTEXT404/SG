@@ -85,7 +85,7 @@ jobs:
           DOMAIN_ROOT = environ["DIRECT_LOYALSOLDIER_RAW_URL"]
           DOMAIN_MINIMUMS = {"direct": 90_000, "private": 100, "apple": 125, "icloud": 40}
           SUKKA_IPV4_URL = environ["DIRECT_SUKKA_IPV4_URL"]
-          # SYSTEM and LAN from https://manual.nssurge.com/rules/ruleset.html
+          # SYSTEM 和 LAN 内置规则来自 https://manual.nssurge.com/rules/ruleset.html
           SURGE_BUILTINS = (
               "DOMAIN,api.smoot.apple.com",
               "DOMAIN,captive.apple.com",
@@ -1052,3 +1052,42 @@ jobs:
       - *read_only_checkout
       - name: 检查规则中的域名解析
         run: python3 .github/scripts/sync_globai.py dns
+
+  report-rule-conflicts:
+    name: 报告跨规则集冲突
+    needs: [preview, publish-reject, publish-direct, publish-globai]
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'pull_request' || github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'schedule' && github.event.schedule != '45 0 * * 0'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 获取同一提交中的四份规则
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: >-
+            ${{ (github.event_name == 'schedule' ||
+            (github.event_name == 'workflow_dispatch' && needs.preview.result == 'skipped')) &&
+            github.event.repository.default_branch || github.sha }}
+      - name: 运行冲突检测单元测试
+        run: python3 -m unittest discover -s .github/scripts -p 'test_rule_conflicts.py'
+      - name: 检查规则快照并生成报告
+        if: ${{ !cancelled() }}
+        env:
+          IS_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && needs.preview.result != 'skipped' }}
+        run: |
+          revision="$(git rev-parse HEAD)"
+          if [ "$IS_PREVIEW" = true ]; then
+            revision="$revision（仓库快照，未包含预览候选规则）"
+          fi
+          python3 .github/scripts/report_rule_conflicts.py \
+            --revision "$revision" --output "$RUNNER_TEMP/rule-conflicts.md"
+      - name: 上传完整冲突报告
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rule-conflicts
+          path: ${{ runner.temp }}/rule-conflicts.md

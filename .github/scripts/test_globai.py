@@ -105,7 +105,7 @@ class GlobaiTests(unittest.TestCase):
                 self.assertEqual(sync.load_voice(globai), new_voice)
                 self.assertEqual(target.read_text(), render(globai))
 
-                # A no-op must not write rules or ownership even if another source fails.
+                # 即使其他来源失败，无变更时也应保留规则和归属清单。
                 write = Mock(side_effect=AssertionError("unexpected write"))
                 with patch.object(sync, "fetch", return_value=payload), patch.object(Path, "write_text", write):
                     self.assertTrue(sync.sync(*sync.load(), new_voice, publish=True))
