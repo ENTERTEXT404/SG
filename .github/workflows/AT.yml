@@ -12,6 +12,7 @@ on:
       - '.github/scripts/**'
       - 'RULE-SET/DIRECT.list'
       - 'RULE-SET/GLOBAI.list'
+      - 'RULE-SET/ChatGPT-Voice.list'
       - 'RULE-SET/REJECT.list'
   push:
     branches:
@@ -772,7 +773,7 @@ jobs:
           RULE_SYNC_TARGET: REJECT
         run: *sync_rules
 
-      - name: 校验 GLOBAI 规则和归属
+      - name: 校验 GLOBAI、ChatGPT-Voice 和归属
         run: |
           python3 -m unittest discover -s .github/scripts -p 'test_globai.py'
           python3 .github/scripts/sync_globai.py check
@@ -787,7 +788,7 @@ jobs:
     timeout-minutes: 8
     steps:
       - *read_only_checkout
-      - name: 预览 GLOBAI 官方规则变更
+      - name: 预览 GLOBAI 和 ChatGPT-Voice 官方规则变更
         run: python3 .github/scripts/sync_globai.py preview
       - name: 预览 REJECT 更新
         id: preview_reject
@@ -967,7 +968,7 @@ jobs:
       - *summarize_rule
 
   publish-globai:
-    name: 同步 GLOBAI 官方规则
+    name: 同步 GLOBAI 和 ChatGPT-Voice 官方规则
     needs: publish-direct
     if: >-
       !cancelled() && github.ref == 'refs/heads/MASTER' &&
@@ -997,16 +998,16 @@ jobs:
       - name: 同时发布规则和归属清单
         run: |
           rule=RULE-SET/GLOBAI.list
+          voice=RULE-SET/ChatGPT-Voice.list
           manifest=.github/scripts/globai-ownership.json
-          if git diff --quiet -- "$rule"; then
-            git diff --exit-code -- "$manifest"
-            echo "GLOBAI.list 无变化。"
+          if git diff --quiet -- "$rule" "$manifest" "$voice"; then
+            echo "GLOBAI 和 ChatGPT-Voice 无变化。"
             exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- "$rule" "$manifest"
-          git commit -m 'chore: sync GLOBAI official sources' -- "$rule" "$manifest"
+          git add -- "$rule" "$manifest" "$voice"
+          git commit -m 'chore: sync official AI rules' -- "$rule" "$manifest" "$voice"
           git push origin "HEAD:$GITHUB_REF"
       - name: 标记拉取失败或校验未通过的来源
         if: steps.sync.outputs.status == '3'

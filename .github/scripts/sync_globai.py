@@ -1,7 +1,9 @@
-"""维护 GLOBAI 官方规则。默认仅预览，只有 publish 模式会写入规则。
+"""维护 GLOBAI 和 ChatGPT-Voice 官方规则。默认仅预览，只有 publish 模式会写入规则。
 
 归属清单逐条记录已发布的规则。要改为人工维护，请保留规则行，并在同一次变更中
-从归属清单移除对应条目。若上游变化异常，请对照官方来源复核后再一起更新规则和归属清单。
+从归属清单移除对应条目。GLOBAI 的 IP 规则必须归属 Anthropic。
+ChatGPT-Voice 的全部条目归 OpenAI 官方来源，文件本身记录上次成功发布的内容。
+若上游变化异常，请对照官方来源复核后再更新相应规则及归属。
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +20,7 @@ from urllib.request import Request, urlopen
 from globai_rules import CIDR_TYPES, HOST_TYPES, covered_by, parse_rules, render, validate
 
 TARGET = Path("RULE-SET/GLOBAI.list")
+VOICE_TARGET = Path("RULE-SET/ChatGPT-Voice.list")
 MANIFEST = Path(".github/scripts/globai-ownership.json")
 VOICE = "https://openai.com/chatgpt-voice.json"
 CLAUDE = "https://platform.claude.com/docs/en/api/ip-addresses.md"
@@ -145,7 +148,6 @@ def bedrock_rules(general, availability, inference):
 
 
 SOURCES = {
-    "openai_voice": (VOICE, lambda: voice_rules(fetch(VOICE))),
     "anthropic_ingress": (CLAUDE, lambda: anthropic_rules(fetch(CLAUDE))),
     "aws_bedrock": (AWS_GENERAL, lambda: bedrock_rules(
         fetch(AWS_GENERAL), fetch(AWS_GUIDE + "endpoints-region-availability.html"),
@@ -154,7 +156,6 @@ SOURCES = {
 }
 
 SOURCE_LABELS = {
-    "openai_voice": "OpenAI 语音 IP",
     "anthropic_ingress": "Anthropic API 入站 IP",
     "aws_bedrock": "AWS Bedrock 官方端点",
 }
@@ -184,7 +185,19 @@ def load():
                 or len(source_rules) != len(data[name])):
             raise ValueError(f"规则归属无效：{name}")
         claimed.update(source_rules)
-    return current_rules - claimed, owned
+    manual = current_rules - claimed
+    if any(rule[0] in CIDR_TYPES for rule in manual):
+        raise ValueError("GLOBAI 的 IP 规则必须归属 Anthropic")
+    return manual, owned
+
+
+def load_voice(globai):
+    current = VOICE_TARGET.read_bytes().decode("utf-8")
+    rules = parse_rules(current, VOICE_TARGET.name)
+    if any(rule[0] not in CIDR_TYPES for rule in rules) or render(rules) != current:
+        raise ValueError("ChatGPT-Voice 必须使用规范排序的 IP 规则")
+    validate(list(globai) + rules)
+    return set(rules)
 
 
 def check_change(old, fresh):
@@ -219,7 +232,7 @@ def diff(old, new):
     )
 
 
-def sync(manual, owned, publish):
+def sync(manual, owned, voice, publish):
     failed = False
     for name, (url, get_rules) in SOURCES.items():
         try:
@@ -233,15 +246,27 @@ def sync(manual, owned, publish):
             if not candidate:
                 raise ValueError("变更后该来源将没有归属规则")
             others = set().union(*(rules for key, rules in owned.items() if key != name))
-            validate(list(manual) + list(others) + list(candidate))
+            validate(list(manual) + list(others) + list(candidate) + list(voice))
             owned[name] = candidate
             report(SOURCE_LABELS[name], diff(set(render(old).splitlines()), set(render(candidate).splitlines())))
         except ERRORS as error:
             failed = True
             report(SOURCE_LABELS[name], f"{url}\n已保留上次成功的规则。错误详情：{error}")
-    result = render(manual | set().union(*owned.values()))
+    globai = manual | set().union(*owned.values())
+    try:
+        fresh = voice_rules(fetch(VOICE))
+        check_change(voice, fresh)
+        validate(list(globai) + list(fresh))
+        report("OpenAI 语音 IP", diff(set(render(voice).splitlines()), set(render(fresh).splitlines())))
+    except ERRORS as error:
+        failed = True
+        report("OpenAI 语音 IP", f"{VOICE}\n已保留上次成功的规则。错误详情：{error}")
+    else:
+        if publish and fresh != voice:
+            VOICE_TARGET.write_text(render(fresh), encoding="utf-8")
+    result = render(globai)
     if publish and result != TARGET.read_bytes().decode("utf-8"):
-        # The workflow stages these two files in one Git commit after revalidating.
+        # The workflow validates and commits all changed rule files and ownership together.
         TARGET.write_text(result, encoding="utf-8")
         MANIFEST.write_text(manifest_text(owned), encoding="utf-8")
     return failed
@@ -314,12 +339,16 @@ def main():
             parser.error("upstream 模式必须指定 --snapshots")
         return upstream_report(args.snapshots)
     manual, owned = load()
+    globai = manual | set().union(*owned.values())
+    if args.mode == "dns":
+        dns_report(globai)
+        return False
+    voice = load_voice(globai)
     if args.mode == "check":
-        print(f"{TARGET.name}: 已通过校验，共 {len(manual) + sum(map(len, owned.values()))} 条规则")
-    elif args.mode == "dns":
-        dns_report(manual | set().union(*owned.values()))
+        print(f"{TARGET.name}: 已通过校验，共 {len(globai)} 条规则")
+        print(f"{VOICE_TARGET.name}: 已通过校验，共 {len(voice)} 条规则")
     else:
-        return 3 if sync(manual, owned, args.mode == "publish") else 0
+        return 3 if sync(manual, owned, voice, args.mode == "publish") else 0
     return False
 
 

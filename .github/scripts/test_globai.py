@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import sync_globai as sync
 from globai_rules import APPLICATIONS, parse_rules, render, validate
@@ -70,14 +70,13 @@ class GlobaiTests(unittest.TestCase):
         new_aws = ("DOMAIN", "bedrock.us-east-2.amazonaws.com")
         anthropic = {("IP-CIDR", "160.79.104.0/23", "no-resolve")}
         voice = {("IP-CIDR", "8.8.8.8/32", "no-resolve")}
-        owned = {"openai_voice": voice, "anthropic_ingress": anthropic, "aws_bedrock": {old_aws}}
-        before = render(manual | anthropic | voice | {old_aws})
+        owned = {"anthropic_ingress": anthropic, "aws_bedrock": {old_aws}}
+        before = render(manual | anthropic | {old_aws})
 
         def unavailable():
             raise OSError("upstream offline")
 
         sources = {
-            "openai_voice": (sync.VOICE, unavailable),
             "anthropic_ingress": (sync.CLAUDE, lambda: set()),
             "aws_bedrock": (sync.AWS_GENERAL, lambda: {new_aws, ("DOMAIN", "manual.example.org")}),
         }
@@ -86,14 +85,50 @@ class GlobaiTests(unittest.TestCase):
             manifest = Path(directory) / "manifest.json"
             target.write_text(before)
             manifest.write_text(sync.manifest_text(owned))
-            with patch.multiple(sync, TARGET=target, MANIFEST=manifest, SOURCES=sources), patch.object(sync, "report"):
-                self.assertTrue(sync.sync(manual, owned.copy(), False))
-                self.assertEqual(target.read_text(), before)
-                self.assertTrue(sync.sync(manual, owned.copy(), True))
-                self.assertEqual(target.read_text(), render(manual | anthropic | voice | {new_aws}))
+            voice_target = Path(directory) / "ChatGPT-Voice.list"
+            voice_target.write_text(render(voice))
+            with patch.multiple(sync, TARGET=target, MANIFEST=manifest, VOICE_TARGET=voice_target,
+                                SOURCES=sources), patch.object(sync, "report"):
+                with patch.object(sync, "fetch", side_effect=unavailable):
+                    self.assertTrue(sync.sync(manual, owned.copy(), voice, False))
+                    self.assertEqual(target.read_text(), before)
+                    self.assertTrue(sync.sync(manual, owned.copy(), voice, True))
+                globai = manual | anthropic | {new_aws}
+                self.assertEqual(target.read_text(), render(globai))
+                self.assertEqual(sync.load_voice(globai), voice)
                 self.assertEqual(sync.load(), (manual, {**owned, "aws_bedrock": {new_aws}}))
-                self.assertTrue(sync.sync(*sync.load(), publish=True))
-                self.assertEqual(sync.load(), (manual, {**owned, "aws_bedrock": {new_aws}}))
+
+                payload = json.dumps({"prefixes": [{"ipv4Prefix": "8.8.8.9/32"}]})
+                with patch.object(sync, "fetch", return_value=payload):
+                    self.assertTrue(sync.sync(*sync.load(), voice, publish=True))
+                new_voice = {("IP-CIDR", "8.8.8.9/32", "no-resolve")}
+                self.assertEqual(sync.load_voice(globai), new_voice)
+                self.assertEqual(target.read_text(), render(globai))
+
+                # A no-op must not write rules or ownership even if another source fails.
+                write = Mock(side_effect=AssertionError("unexpected write"))
+                with patch.object(sync, "fetch", return_value=payload), patch.object(Path, "write_text", write):
+                    self.assertTrue(sync.sync(*sync.load(), new_voice, publish=True))
+                write.assert_not_called()
+
+                target.write_text(render(globai | new_voice))
+                with self.assertRaisesRegex(ValueError, "必须归属 Anthropic"):
+                    sync.load()
+
+    def test_voice_file_must_be_ip_only_and_have_no_overlap(self):
+        with TemporaryDirectory() as directory:
+            voice_target = Path(directory) / "ChatGPT-Voice.list"
+            with patch.object(sync, "VOICE_TARGET", voice_target):
+                for text in (
+                    "DOMAIN,voice.example.org\n",
+                    "IP-CIDR,8.8.8.8/32,no-resolve\n" * 2,
+                    "IP-CIDR,160.79.104.1/32,no-resolve\n",
+                    "IP-CIDR,8.8.8.8/32\n",
+                    "",
+                ):
+                    with self.subTest(text=text), self.assertRaises(ValueError):
+                        voice_target.write_text(text)
+                        sync.load_voice(APPLICATIONS | {("IP-CIDR", "160.79.104.0/23", "no-resolve")})
 
     def test_upstream_report_preserves_snapshot_on_bad_response(self):
         with TemporaryDirectory() as directory, patch.object(sync, "report") as report:
