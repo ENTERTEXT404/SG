@@ -3,10 +3,13 @@ run-name: ${{ github.event_name == 'schedule' && 'AT scheduled rule sync' || 'AT
 
 on:
   schedule:
-    - cron: '30 0,8,16 * * *'
+    - cron: '30 0 * * *'
+    - cron: '30 8,16 * * *'
+    - cron: '45 0 * * 0'
   pull_request:
     paths: &rule_paths
       - '.github/workflows/AT.yml'
+      - '.github/scripts/**'
       - 'RULE-SET/DIRECT.list'
       - 'RULE-SET/GLOBAI.list'
       - 'RULE-SET/REJECT.list'
@@ -17,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish REJECT.list → DIRECT.list
+        description: Publish REJECT, DIRECT, and GLOBAI on MASTER
         type: boolean
         default: false
 
@@ -768,123 +771,10 @@ jobs:
           RULE_SYNC_TARGET: REJECT
         run: *sync_rules
 
-      - name: Verify GLOBAI rule set
-        shell: bash
+      - name: Verify GLOBAI rules and ownership
         run: |
-          python3 - <<'PYTHON'
-          import ipaddress
-          from pathlib import Path
-          import re
-
-
-          HOST_TYPES = ("DOMAIN", "DOMAIN-SUFFIX")
-          CIDR_TYPES = ("IP-CIDR", "IP-CIDR6")
-          IP_TYPES = (*CIDR_TYPES, "IP-ASN")
-          RULE_TYPES = (*HOST_TYPES, "DOMAIN-KEYWORD", "URL-REGEX", *IP_TYPES, "PROCESS-NAME")
-          LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-          HOSTNAME = re.compile(rf"{LABEL}(?:\.{LABEL})+")
-          REVIEWED_URL_REGEX = r"https://www\.google\.com/.*continue=https://gemini\.google\.com.+"
-
-
-          def parse_rules(text, source):
-              rules = []
-              for number, raw in enumerate(text.splitlines(), 1):
-                  line = raw.strip(" \t")
-                  if not line or line.startswith(("#", "//", ";")):
-                      continue
-                  try:
-                      fields = [field.strip(" \t") for field in line.split(",")]
-                      rules.append(parse_rule(fields))
-                  except ValueError as error:
-                      raise ValueError(f"{source} line {number}: {error}") from error
-              if not rules:
-                  raise ValueError(f"{source} has no rules")
-              return rules
-
-
-          def parse_rule(fields):
-              kind = fields[0]
-              if kind not in RULE_TYPES:
-                  raise ValueError("unsupported rule type")
-              if kind in IP_TYPES:
-                  if len(fields) != 3 or fields[2] != "no-resolve":
-                      raise ValueError("expected an IP matcher with no-resolve and no policy")
-              elif len(fields) != 2:
-                  raise ValueError("expected a matcher with no extra fields or policy")
-
-              value = fields[1]
-              if kind in HOST_TYPES:
-                  value = value.lower()
-                  if not fields[1].isascii() or len(value) > 253 or not HOSTNAME.fullmatch(value):
-                      raise ValueError("invalid hostname; expected a multi-label ASCII hostname")
-              elif kind == "DOMAIN-KEYWORD":
-                  if not re.fullmatch(r"[A-Za-z0-9._-]+", value):
-                      raise ValueError("unsupported domain keyword")
-                  value = value.lower()
-              elif kind == "URL-REGEX":
-                  if value != REVIEWED_URL_REGEX:
-                      raise ValueError("URL-REGEX changed; validate the new expression in Surge first")
-              elif kind == "PROCESS-NAME":
-                  if not re.fullmatch(r"(?:[A-Za-z0-9][A-Za-z0-9._ -]*|/Applications/[^/,]+\.app/)", value):
-                      raise ValueError("unsupported process name")
-              elif kind == "IP-ASN":
-                  match = re.fullmatch(r"(?:AS)?([0-9]{1,10})", value, re.IGNORECASE)
-                  if not match or not 1 <= int(match[1]) <= 4294967295:
-                      raise ValueError("invalid ASN")
-                  value = str(int(match[1]))
-              else:
-                  network = ipaddress.ip_network(value)
-                  expected = 6 if kind == "IP-CIDR6" else 4
-                  if network.version != expected or "%" in value:
-                      raise ValueError("unexpected IP address family or scope")
-                  value = str(network)
-              return (kind, value, *fields[2:])
-
-
-          def covered_by(rule, suffixes):
-              kind, value, *_ = rule
-              if kind not in HOST_TYPES:
-                  return False
-              labels = value.split(".")
-              start = 1 if kind == "DOMAIN-SUFFIX" else 0
-              return any(".".join(labels[i:]) in suffixes for i in range(start, len(labels)))
-
-
-          def sort_key(rule):
-              kind, value, *_ = rule
-              groups = (*HOST_TYPES, "DOMAIN-KEYWORD", "URL-REGEX", "PROCESS-NAME", *IP_TYPES)
-              return (0 if kind in HOST_TYPES else groups.index(kind), value)
-
-
-          def normalize(rules):
-              unique = set(rules)
-              suffixes = {rule[1] for rule in unique if rule[0] == "DOMAIN-SUFFIX"}
-              retained = [rule for rule in unique if not covered_by(rule, suffixes)]
-              networks = {kind: [] for kind in CIDR_TYPES}
-              output = []
-              for rule in retained:
-                  kind, value, *_ = rule
-                  if kind in networks:
-                      networks[kind].append(ipaddress.ip_network(value))
-                  else:
-                      output.append(rule)
-              for kind, ranges in networks.items():
-                  output.extend((kind, str(net), "no-resolve") for net in ipaddress.collapse_addresses(ranges))
-              return (sorted(output, key=sort_key), len(rules) - len(unique),
-                      len(unique) - len(retained), len(retained) - len(output))
-
-
-          def render(rules):
-              return "".join(",".join(rule) + "\n" for rule in rules)
-
-
-          target = Path("RULE-SET/GLOBAI.list")
-          current = target.read_bytes()
-          rules, _, _, _ = normalize(parse_rules(current.decode("utf-8-sig"), target.name))
-          if current != render(rules).encode("utf-8"):
-              raise SystemExit(f"{target.name} is not canonical")
-          print(f"{target.name} contains canonical rule lines only.")
-          PYTHON
+          python3 -m unittest discover -s .github/scripts -p 'test_globai.py'
+          python3 .github/scripts/sync_globai.py check
 
   preview:
     if: >-
@@ -895,6 +785,8 @@ jobs:
     timeout-minutes: 8
     steps:
       - *read_only_checkout
+      - name: Preview official GLOBAI changes
+        run: python3 .github/scripts/sync_globai.py preview
       - name: Preview REJECT sync
         id: preview_reject
         if: ${{ !cancelled() }}
@@ -923,7 +815,7 @@ jobs:
     if: &can_publish >-
       !cancelled() &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      (github.event_name == 'schedule' ||
+      ((github.event_name == 'schedule' && github.event.schedule != '45 0 * * 0') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1071,3 +963,89 @@ jobs:
           path: *ooni_cache_path
           key: *ooni_cache_key
       - *summarize_rule
+
+  publish-globai:
+    name: Sync official GLOBAI sources
+    needs: publish-direct
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/MASTER' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '30 0 * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: write
+    steps:
+      - *publish_checkout
+      - name: Test and validate current rules
+        run: |
+          python3 -m unittest discover -s .github/scripts -p 'test_globai.py'
+          python3 .github/scripts/sync_globai.py check
+      - name: Fetch official sources and validate proposed changes
+        id: sync
+        run: |
+          status=0
+          python3 .github/scripts/sync_globai.py publish || status=$?
+          case "$status" in
+            0|3) echo "status=$status" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
+          python3 .github/scripts/sync_globai.py check
+          git diff --check
+      - name: Publish rule and ownership changes together
+        run: |
+          rule=RULE-SET/GLOBAI.list
+          manifest=.github/scripts/globai-ownership.json
+          if git diff --quiet -- "$rule"; then
+            git diff --exit-code -- "$manifest"
+            echo "GLOBAI.list is unchanged."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$rule" "$manifest"
+          git commit -m 'chore: sync GLOBAI official sources' -- "$rule" "$manifest"
+          git push origin "HEAD:$GITHUB_REF"
+      - name: Flag rejected or unavailable sources
+        if: steps.sync.outputs.status == '3'
+        run: |
+          echo 'At least one official source failed. See the summary for retained sources.'
+          exit 1
+
+  report-globai-upstreams:
+    name: Report third-party AI rule changes
+    if: >-
+      github.ref == 'refs/heads/MASTER' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '30 0 * * *') ||
+      github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - *read_only_checkout
+      - name: Restore last successful snapshots
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/globai-upstreams
+          key: globai-upstreams-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: globai-upstreams-v1-
+      - name: Fetch and compare third-party rules
+        id: report
+        run: python3 .github/scripts/sync_globai.py upstream --snapshots "$RUNNER_TEMP/globai-upstreams"
+      - name: Save last successful snapshots
+        if: ${{ !cancelled() && steps.report.outcome != 'skipped' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/globai-upstreams
+          key: globai-upstreams-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+  report-globai-dns:
+    name: Report GLOBAI DNS findings
+    if: >-
+      github.ref == 'refs/heads/MASTER' &&
+      github.event_name == 'schedule' && github.event.schedule == '45 0 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - *read_only_checkout
+      - name: Check DNS without changing rules
+        run: python3 .github/scripts/sync_globai.py dns
