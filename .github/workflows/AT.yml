@@ -79,7 +79,48 @@ jobs:
           DOMAIN_ROOT = environ["DIRECT_LOYALSOLDIER_RAW_URL"]
           DOMAIN_MINIMUMS = {"direct": 90_000, "private": 100, "apple": 125, "icloud": 40}
           SUKKA_IPV4_URL = environ["DIRECT_SUKKA_IPV4_URL"]
-          DIRECT_EXTRAS = set()
+          # SYSTEM and LAN from https://manual.nssurge.com/rules/ruleset.html
+          SURGE_BUILTINS = (
+              "DOMAIN,api.smoot.apple.com",
+              "DOMAIN,captive.apple.com",
+              "DOMAIN,xp.apple.com",
+              "DOMAIN,configuration.apple.com",
+              "DOMAIN,guzzoni.apple.com",
+              "DOMAIN,smp-device-content.apple.com",
+              "DOMAIN,aod.itunes.apple.com",
+              "DOMAIN,mesu.apple.com",
+              "DOMAIN,api.smoot.apple.cn",
+              "DOMAIN,gs-loc.apple.com",
+              "DOMAIN,mvod.itunes.apple.com",
+              "DOMAIN,streamingaudio.itunes.apple.com",
+              "DOMAIN-SUFFIX,ess.apple.com",
+              "DOMAIN-SUFFIX,push-apple.com.akadns.net",
+              "DOMAIN-SUFFIX,push.apple.com",
+              "DOMAIN-SUFFIX,lcdn-locator.apple.com",
+              "DOMAIN-SUFFIX,lcdn-registration.apple.com",
+              "DOMAIN-SUFFIX,ls.apple.com",
+              "PROCESS-NAME,trustd",
+              "PROCESS-NAME,netbiosd",
+              "DOMAIN-SUFFIX,local",
+              "IP-CIDR,0.0.0.0/8",
+              "IP-CIDR,10.0.0.0/8",
+              "IP-CIDR,100.64.0.0/10",
+              "IP-CIDR,127.0.0.0/8",
+              "IP-CIDR,169.254.0.0/16",
+              "IP-CIDR,172.16.0.0/12",
+              "IP-CIDR,192.0.0.0/24",
+              "IP-CIDR,192.0.2.0/24",
+              "IP-CIDR,192.168.0.0/16",
+              "IP-CIDR,224.0.0.0/4",
+              "IP-CIDR6,::1/128",
+              "IP-CIDR6,fc00::/7",
+              "IP-CIDR6,fe80::/10",
+          )
+          DIRECT_EXTRAS = {tuple(rule.split(",")) for rule in SURGE_BUILTINS if rule.startswith("DOMAIN")}
+          LAN_IPV4 = [ipaddress.IPv4Network(rule.split(",")[1])
+                      for rule in SURGE_BUILTINS if rule.startswith("IP-CIDR,")]
+          DIRECT_TAIL = sorted(rule for rule in SURGE_BUILTINS
+                               if rule.startswith(("IP-CIDR6,", "PROCESS-NAME,")))
           REJECT_SOURCE = environ["REJECT_AWAVENUE_URL"]
           MEASUREMENTS = environ["DIRECT_OONI_URL"]
           MAX_LOOKUPS = 24
@@ -240,6 +281,8 @@ jobs:
               in_cidrs = False
               for number, line in checked_lines(data):
                   kind, comma, value = line.partition(",")
+                  if line in DIRECT_TAIL:
+                      continue
                   if kind == "IP-CIDR":
                       in_cidrs = True
                       networks.append(parse_network(value, 4))
@@ -292,6 +335,7 @@ jobs:
               source_report[4] = ("已读取 · 内容校验失败", None, None)
               with source_stage(name, "校验规则"):
                   networks, count = build_rules(data, 4, require_size=local_source is None)
+                  networks = sorted(ipaddress.collapse_addresses(networks + LAN_IPV4))
                   report_network_changes(baseline, networks, 4)
               source_report[4] = ("校验通过", count, None)
               return networks
@@ -674,7 +718,10 @@ jobs:
                               reject_basis += "（本轮 REJECT 同步未成功）"
                           domains = sync_domains(domains, reject_path.read_bytes(), source_report, filter_report)
                           baseline = sync_ipv4(baseline, args.ipv4_source, source_report)
-                      candidate = render_hosts(compact_hosts(domains)) + render_ipv4(baseline)
+                      domains = compact_hosts(domains | DIRECT_EXTRAS)
+                      baseline = sorted(ipaddress.collapse_addresses(baseline + LAN_IPV4))
+                      candidate = (render_hosts(domains) + render_ipv4(baseline)
+                                   + "".join(f"{rule}\n" for rule in DIRECT_TAIL).encode("utf-8"))
                   elif args.mode == "check":
                       candidate = render_reject(normalize_reject(parse_reject(current)))
                   else:
@@ -778,7 +825,7 @@ jobs:
                   if value != REVIEWED_URL_REGEX:
                       raise ValueError("URL-REGEX changed; validate the new expression in Surge first")
               elif kind == "PROCESS-NAME":
-                  if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]*", value):
+                  if not re.fullmatch(r"(?:[A-Za-z0-9][A-Za-z0-9._ -]*|/Applications/[^/,]+\.app/)", value):
                       raise ValueError("unsupported process name")
               elif kind == "IP-ASN":
                   match = re.fullmatch(r"(?:AS)?([0-9]{1,10})", value, re.IGNORECASE)
@@ -805,13 +852,8 @@ jobs:
 
           def sort_key(rule):
               kind, value, *_ = rule
-              if kind in HOST_TYPES:
-                  value = tuple(reversed(value.split(".")))
-              elif kind in CIDR_TYPES:
-                  value = ipaddress.ip_network(value)
-              elif kind == "IP-ASN":
-                  value = int(value)
-              return RULE_TYPES.index(kind), value
+              groups = (*HOST_TYPES, "DOMAIN-KEYWORD", "URL-REGEX", "PROCESS-NAME", *IP_TYPES)
+              return (0 if kind in HOST_TYPES else groups.index(kind), value)
 
 
           def normalize(rules):
