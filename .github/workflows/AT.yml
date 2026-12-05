@@ -1,5 +1,5 @@
-name: AT
-run-name: ${{ github.event_name == 'schedule' && 'AT scheduled rule sync' || 'AT' }}
+name: 规则自动维护
+run-name: ${{ github.event_name == 'schedule' && '定时维护规则' || github.event_name == 'workflow_dispatch' && (inputs.publish && '手动发布规则' || '手动预览规则') || '校验规则变更' }}
 
 on:
   schedule:
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish REJECT, DIRECT, and GLOBAI on MASTER
+        description: 开启后发布到 MASTER，关闭时仅预览
         type: boolean
         default: false
 
@@ -41,15 +41,17 @@ concurrency:
 
 jobs:
   check-rules:
+    name: 校验规则
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - &read_only_checkout
+        name: 获取仓库文件
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify DIRECT rule set
+      - name: 校验 DIRECT 规则
         shell: bash
         env:
           RULE_SYNC_MODE: check
@@ -764,19 +766,20 @@ jobs:
               sys.exit(main())
           PYTHON
 
-      - name: Verify REJECT rule set
+      - name: 校验 REJECT 规则
         shell: bash
         env:
           RULE_SYNC_MODE: check
           RULE_SYNC_TARGET: REJECT
         run: *sync_rules
 
-      - name: Verify GLOBAI rules and ownership
+      - name: 校验 GLOBAI 规则和归属
         run: |
           python3 -m unittest discover -s .github/scripts -p 'test_globai.py'
           python3 .github/scripts/sync_globai.py check
 
   preview:
+    name: 预览规则更新
     if: >-
       github.event_name == 'workflow_dispatch' &&
       (github.ref != format('refs/heads/{0}', github.event.repository.default_branch) ||
@@ -785,9 +788,9 @@ jobs:
     timeout-minutes: 8
     steps:
       - *read_only_checkout
-      - name: Preview official GLOBAI changes
+      - name: 预览 GLOBAI 官方规则变更
         run: python3 .github/scripts/sync_globai.py preview
-      - name: Preview REJECT sync
+      - name: 预览 REJECT 更新
         id: preview_reject
         if: ${{ !cancelled() }}
         shell: bash
@@ -795,7 +798,7 @@ jobs:
           RULE_SYNC_TARGET: REJECT
         run: *sync_rules
       - &restore_ooni_cache
-        name: Restore OONI evidence cache
+        name: 恢复 OONI 检测缓存
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
@@ -803,7 +806,7 @@ jobs:
           path: &ooni_cache_path ${{ runner.temp }}/sg-ooni-evidence.json
           key: &ooni_cache_key sg-ooni-evidence-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: sg-ooni-evidence-v1-
-      - name: Preview DIRECT sync
+      - name: 预览 DIRECT 更新
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -811,7 +814,7 @@ jobs:
         run: *sync_rules
 
   publish-reject:
-    name: Sync REJECT
+    name: 同步 REJECT
     if: &can_publish >-
       !cancelled() &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
@@ -825,18 +828,18 @@ jobs:
       RULE_FILE: RULE-SET/REJECT.list
     steps:
       - &sync_start
-        name: Record check start time
+        name: 记录检查开始时间
         id: start
         shell: bash
         run: echo "time=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_OUTPUT"
       - &publish_checkout
-        name: Check out current rules
+        name: 获取当前规则
         id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
-      - name: Fetch and validate REJECT
+      - name: 拉取并校验 REJECT
         id: generate
         shell: bash
         env:
@@ -844,13 +847,13 @@ jobs:
           RULE_SYNC_TARGET: REJECT
         run: *sync_rules
       - &publish_rule
-        name: Publish rule changes
+        name: 发布规则变更
         id: push
         shell: bash
         run: |
           git add -- "$RULE_FILE"
           if git diff --cached --quiet -- "$RULE_FILE"; then
-            echo "$RULE_FILE is unchanged."
+            echo "$RULE_FILE 无变化。"
             exit 0
           fi
           git config user.name 'github-actions[bot]'
@@ -860,7 +863,7 @@ jobs:
           git push origin "HEAD:${GITHUB_REF}"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - &summarize_rule
-        name: Show rule sync result
+        name: 显示同步结果
         if: ${{ always() }}
         continue-on-error: true
         shell: bash
@@ -934,7 +937,7 @@ jobs:
           PYTHON
 
   publish-direct:
-    name: Sync DIRECT
+    name: 同步 DIRECT
     needs: publish-reject
     if: *can_publish
     runs-on: ubuntu-latest
@@ -947,7 +950,7 @@ jobs:
       - *sync_start
       - *publish_checkout
       - *restore_ooni_cache
-      - name: Fetch and validate DIRECT
+      - name: 拉取并校验 DIRECT
         id: generate
         shell: bash
         env:
@@ -955,7 +958,7 @@ jobs:
           RULE_SYNC_REJECT_OUTCOME: ${{ needs.publish-reject.result }}
         run: *sync_rules
       - *publish_rule
-      - name: Save OONI evidence cache
+      - name: 保存 OONI 检测缓存
         if: ${{ !cancelled() && steps.generate.outputs.ooni_cache_updated == 'true' }}
         continue-on-error: true
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
@@ -965,7 +968,7 @@ jobs:
       - *summarize_rule
 
   publish-globai:
-    name: Sync official GLOBAI sources
+    name: 同步 GLOBAI 官方规则
     needs: publish-direct
     if: >-
       !cancelled() && github.ref == 'refs/heads/MASTER' &&
@@ -977,11 +980,11 @@ jobs:
       contents: write
     steps:
       - *publish_checkout
-      - name: Test and validate current rules
+      - name: 运行测试并校验当前规则
         run: |
           python3 -m unittest discover -s .github/scripts -p 'test_globai.py'
           python3 .github/scripts/sync_globai.py check
-      - name: Fetch official sources and validate proposed changes
+      - name: 拉取官方数据并校验变更
         id: sync
         run: |
           status=0
@@ -992,13 +995,13 @@ jobs:
           esac
           python3 .github/scripts/sync_globai.py check
           git diff --check
-      - name: Publish rule and ownership changes together
+      - name: 同时发布规则和归属清单
         run: |
           rule=RULE-SET/GLOBAI.list
           manifest=.github/scripts/globai-ownership.json
           if git diff --quiet -- "$rule"; then
             git diff --exit-code -- "$manifest"
-            echo "GLOBAI.list is unchanged."
+            echo "GLOBAI.list 无变化。"
             exit 0
           fi
           git config user.name 'github-actions[bot]'
@@ -1006,14 +1009,14 @@ jobs:
           git add -- "$rule" "$manifest"
           git commit -m 'chore: sync GLOBAI official sources' -- "$rule" "$manifest"
           git push origin "HEAD:$GITHUB_REF"
-      - name: Flag rejected or unavailable sources
+      - name: 标记拉取失败或校验未通过的来源
         if: steps.sync.outputs.status == '3'
         run: |
-          echo 'At least one official source failed. See the summary for retained sources.'
+          echo '至少有一个官方来源未通过检查。保留旧数据的来源见运行摘要。'
           exit 1
 
   report-globai-upstreams:
-    name: Report third-party AI rule changes
+    name: 报告第三方 AI 规则变更
     if: >-
       github.ref == 'refs/heads/MASTER' &&
       ((github.event_name == 'schedule' && github.event.schedule == '30 0 * * *') ||
@@ -1022,16 +1025,16 @@ jobs:
     timeout-minutes: 4
     steps:
       - *read_only_checkout
-      - name: Restore last successful snapshots
+      - name: 恢复上次成功的上游快照
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/globai-upstreams
           key: globai-upstreams-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: globai-upstreams-v1-
-      - name: Fetch and compare third-party rules
+      - name: 拉取并比较第三方规则
         id: report
         run: python3 .github/scripts/sync_globai.py upstream --snapshots "$RUNNER_TEMP/globai-upstreams"
-      - name: Save last successful snapshots
+      - name: 保存最新有效的上游快照
         if: ${{ !cancelled() && steps.report.outcome != 'skipped' }}
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
@@ -1039,7 +1042,7 @@ jobs:
           key: globai-upstreams-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
   report-globai-dns:
-    name: Report GLOBAI DNS findings
+    name: 报告 GLOBAI DNS 检查结果
     if: >-
       github.ref == 'refs/heads/MASTER' &&
       github.event_name == 'schedule' && github.event.schedule == '45 0 * * 0'
@@ -1047,5 +1050,5 @@ jobs:
     timeout-minutes: 8
     steps:
       - *read_only_checkout
-      - name: Check DNS without changing rules
+      - name: 检查规则中的域名解析
         run: python3 .github/scripts/sync_globai.py dns

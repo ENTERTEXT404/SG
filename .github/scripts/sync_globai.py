@@ -155,6 +155,12 @@ SOURCES = {
     )),
 }
 
+SOURCE_LABELS = {
+    "openai_voice": "OpenAI 语音 IP",
+    "anthropic_ingress": "Anthropic API 入站 IP",
+    "aws_bedrock": "AWS Bedrock 官方端点",
+}
+
 
 def manifest_text(owned):
     return json.dumps({name: render(rules).splitlines() for name, rules in owned.items()},
@@ -209,7 +215,7 @@ def report(label, details):
 
 def diff(old, new):
     return "\n".join(
-        [f"{len(old)} → {len(new)} (+{len(new - old)} / -{len(old - new)})"]
+        [f"{len(old)} → {len(new)} 条（新增 {len(new - old)} 条，移除 {len(old - new)} 条）"]
         + [sign + rule for sign, changes in (("+ ", new - old), ("- ", old - new))
            for rule in sorted(changes)]
     )
@@ -231,10 +237,10 @@ def sync(manual, owned, publish):
             others = set().union(*(rules for key, rules in owned.items() if key != name))
             validate(list(manual) + list(others) + list(candidate))
             owned[name] = candidate
-            report(name, diff(set(render(old).splitlines()), set(render(candidate).splitlines())))
+            report(SOURCE_LABELS[name], diff(set(render(old).splitlines()), set(render(candidate).splitlines())))
         except ERRORS as error:
             failed = True
-            report(name, f"{url}\nKept last successful rules: {error}")
+            report(SOURCE_LABELS[name], f"{url}\n已保留上次成功的规则。错误详情：{error}")
     result = render(manual | set().union(*owned.values()))
     if publish and result != TARGET.read_bytes().decode("utf-8"):
         # The workflow stages these two files in one Git commit after revalidating.
@@ -264,11 +270,11 @@ def upstream_report(directory):
                     raise ValueError("unexpected third-party rule count")
                 report(name, diff(old, new))
             else:
-                report(name, f"First successful snapshot: {len(new)} rules.")
+                report(name, f"首次抓取成功，已记录 {len(new)} 条规则作为比较基准。")
             snapshot.write_text("\n".join(sorted(new)) + "\n", encoding="utf-8")
         except ERRORS as error:
             failed = True
-            report(name, f"{url}\nSnapshot retained: {error}")
+            report(name, f"{url}\n已保留上次成功的快照。错误详情：{error}")
     return failed
 
 
@@ -293,9 +299,9 @@ def dns_report(rules):
     with ThreadPoolExecutor(max_workers=24) as pool:
         findings = [f"{host}: {status}" for host, status in pool.map(dns_status, hosts)
                     if status != "NOERROR"]
-    report("Weekly DNS check", "\n".join(
-        [f"{len(hosts)} rule names checked. NXDOMAIN is a review signal only; "
-         "wildcard-only services may have no apex record. No rules changed."] + findings
+    report("每周 DNS 检查", "\n".join(
+        [f"检查了 {len(hosts)} 个规则域名。NXDOMAIN 表示本次解析未找到域名，仅供复核。"
+         "使用通配符的服务可能没有根域名记录。本次检查未改动规则。"] + findings
     ))
 
 
@@ -311,7 +317,7 @@ def main():
         return upstream_report(args.snapshots)
     manual, owned = load()
     if args.mode == "check":
-        print(f"{TARGET.name}: {len(manual) + sum(map(len, owned.values()))} canonical rules")
+        print(f"{TARGET.name}: 已通过校验，共 {len(manual) + sum(map(len, owned.values()))} 条规则")
     elif args.mode == "dns":
         dns_report(manual | set().union(*owned.values()))
     else:
