@@ -29,7 +29,8 @@ permissions:
   contents: read
 
 env:
-  REJECT_AWAVENUE_URL: https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Surge-RULE-SET.list
+  REJECT_AWAVENUE_REF_URL: https://api.github.com/repos/TG-Twilight/AWAvenue-Ads-Rule/git/ref/heads/main
+  REJECT_AWAVENUE_RAW_URL: https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule
 
   DIRECT_LOYALSOLDIER_REF_URL: https://api.github.com/repos/Loyalsoldier/surge-rules/git/ref/heads/release
   DIRECT_LOYALSOLDIER_RAW_URL: https://raw.githubusercontent.com/Loyalsoldier/surge-rules
@@ -127,7 +128,8 @@ jobs:
                       for rule in SURGE_BUILTINS if rule.startswith("IP-CIDR,")]
           DIRECT_TAIL = sorted(rule for rule in SURGE_BUILTINS
                                if rule.startswith(("IP-CIDR6,", "PROCESS-NAME,")))
-          REJECT_SOURCE = environ["REJECT_AWAVENUE_URL"]
+          REJECT_REF = environ["REJECT_AWAVENUE_REF_URL"]
+          REJECT_ROOT = environ["REJECT_AWAVENUE_RAW_URL"]
           MEASUREMENTS = environ["DIRECT_OONI_URL"]
           MAX_LOOKUPS = 24
           LOOKUP_WORKERS = 3
@@ -174,8 +176,11 @@ jobs:
                   raise ValueError(f"{source} · {stage} · {error}") from error
 
 
-          def fetch(url, limit=MAX_BYTES, timeout=30, *, retry=True):
-              request = Request(url, headers={"User-Agent": "SG-Rule-Sync/1"})
+          def fetch(url, limit=MAX_BYTES, timeout=30, *, retry=True, headers=None):
+              request_headers = {"User-Agent": "SG-Rule-Sync/1"}
+              if headers:
+                  request_headers.update(headers)
+              request = Request(url, headers=request_headers)
               for attempt in range(2):
                   try:
                       with urlopen(request, timeout=timeout) as response:
@@ -196,10 +201,10 @@ jobs:
               return data
 
 
-          def fetch_revision(url, upstream):
+          def fetch_revision(url, upstream, *, headers=None):
               with source_stage(upstream, "读取版本"):
-                  ref = json.loads(fetch(url, 64 * 1024))["object"]["sha"]
-                  if not re.fullmatch(r"[0-9a-f]{40}", ref):
+                  ref = json.loads(fetch(url, 64 * 1024, headers=headers))["object"]["sha"]
+                  if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
                       raise ValueError(f"{upstream} 的提交 SHA 无效")
               return ref
 
@@ -464,10 +469,21 @@ jobs:
 
           def sync_reject(current):
               old_hosts, old_keywords, old_networks = normalize_reject(parse_reject(current))
+              ref = fetch_revision(REJECT_REF, "AWAvenue main", headers={"Cache-Control": "no-cache"})
+              source_url = f"{REJECT_ROOT}/{ref}/Filters/AWAvenue-Ads-Rule-Surge-RULE-SET.list"
+              print(f"AWAvenue · main 分支提交 {ref} · 下载来源：{source_url}")
               with source_stage("AWAvenue", "下载规则"):
-                  data = fetch(REJECT_SOURCE)
+                  data = fetch(source_url)
               with source_stage("AWAvenue", "校验规则"):
                   new = normalize_reject(parse_reject(data, upstream=True))
+              if summary_path := getenv("GITHUB_STEP_SUMMARY"):
+                  try:
+                      with Path(summary_path).open("a", encoding="utf-8") as summary:
+                          print(f"\n### REJECT.list · 上游来源\n\n"
+                                f"AWAvenue `main` 提交 `{ref}` · [已校验的规则文件]({source_url})\n",
+                                file=summary)
+                  except OSError as error:
+                      print(f"无法写入 REJECT 来源摘要：{error}", file=sys.stderr)
               hosts, keywords, networks = new
               tracked_changes("REJECT 域名规则", old_hosts, hosts)
               tracked_changes("REJECT 关键词规则", {("DOMAIN-KEYWORD", word) for word in old_keywords},
@@ -772,6 +788,9 @@ jobs:
           RULE_SYNC_MODE: check
           RULE_SYNC_TARGET: REJECT
         run: *sync_rules
+
+      - name: 测试 REJECT 上游拉取和失败保护
+        run: python3 .github/scripts/test_sync_reject.py
 
       - name: 校验 GLOBAI、ChatGPT-Voice 和归属
         run: |
