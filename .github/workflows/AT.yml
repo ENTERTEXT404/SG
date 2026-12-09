@@ -123,7 +123,11 @@ jobs:
               "IP-CIDR6,fc00::/7",
               "IP-CIDR6,fe80::/10",
           )
-          DIRECT_EXTRAS = {tuple(rule.split(",")) for rule in SURGE_BUILTINS if rule.startswith("DOMAIN")}
+          DIRECT_EXTRAS = {tuple(rule.split(",")) for rule in SURGE_BUILTINS if rule.startswith("DOMAIN")} | {
+              ("DOMAIN", "jeeyio.net"),
+              ("DOMAIN", "sub.jeeyio.net"),
+              ("DOMAIN", "sub.jeeyio.com"),
+          }
           LAN_IPV4 = [ipaddress.IPv4Network(rule.split(",")[1])
                       for rule in SURGE_BUILTINS if rule.startswith("IP-CIDR,")]
           DIRECT_TAIL = sorted(rule for rule in SURGE_BUILTINS
