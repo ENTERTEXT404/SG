@@ -1,0 +1,4 @@
+# 手动拦截规则，每行一条。保存到 MASTER 后自动合并到 REJECT.list。
+# 示例（去掉行首的 # 即可启用）
+# DOMAIN,ads.example.com
+# DOMAIN-SUFFIX,example.org
