@@ -2,7 +2,9 @@ name: Sync REJECT.list
 on:
   push:
     branches: [MASTER]
-    paths: ['RULE-SET/REJECT-CUSTOM.list']
+    paths:
+      - RULE-SET/REJECT-CUSTOM.list
+      - RULE-SET/REJECT-EXCLUDE.list
   schedule:
     - cron: '0 0 * * *' # 北京时间每天 08:00
   workflow_dispatch:
@@ -34,8 +36,10 @@ jobs:
           awk '
             {sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "")}
             /^($|#|;|\/\/)/ {next}
+            FILENAME == ARGV[1] {excluded[$0]=1; next}
+            FILENAME == ARGV[3] && ($0 in excluded) {next}
             !seen[$0]++ {print}
-          ' RULE-SET/REJECT-CUSTOM.list "$src.clean" > "$file"
+          ' RULE-SET/REJECT-EXCLUDE.list RULE-SET/REJECT-CUSTOM.list "$src.clean" > "$file"
           git diff --quiet -- "$file" && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

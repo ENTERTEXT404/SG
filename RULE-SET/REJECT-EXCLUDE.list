@@ -1,0 +1,4 @@
+# 仅排除上游规则。复制完整规则到下方，每行一条，区分大小写。
+# 同一条规则若也在 REJECT-CUSTOM.list 中，仍会保留。
+# 示例（未启用）
+# DOMAIN-SUFFIX,example.com
