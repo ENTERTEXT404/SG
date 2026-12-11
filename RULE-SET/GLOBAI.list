@@ -61,6 +61,7 @@ DOMAIN,geminiweb-pa.clients.google.com
 DOMAIN,geminiweb-pa.clients6.google.com
 DOMAIN,global-discoveryengine.googleapis.com
 DOMAIN,global-discoveryengine.mtls.googleapis.com
+DOMAIN,groktpcontent.com
 DOMAIN,http-intake.logs.us5.datadoghq.com
 DOMAIN,humb.apple.com
 DOMAIN,images.workoscdn.com
@@ -150,7 +151,9 @@ DOMAIN-SUFFIX,geminicli.com
 DOMAIN-SUFFIX,gemma.ai
 DOMAIN-SUFFIX,generativeai.google
 DOMAIN-SUFFIX,generativelanguage.googleapis.com
+DOMAIN-SUFFIX,grok-sandbox.com
 DOMAIN-SUFFIX,grok.com
+DOMAIN-SUFFIX,grok.me
 DOMAIN-SUFFIX,grok.x.com
 DOMAIN-SUFFIX,grokbot.com
 DOMAIN-SUFFIX,grokipedia.com
