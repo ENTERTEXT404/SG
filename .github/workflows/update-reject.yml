@@ -1,0 +1,37 @@
+name: Sync REJECT.list
+on:
+  schedule:
+    - cron: '0 0 * * *' # 北京时间每天 08:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync AWAvenue Surge rules
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=RULE-SET/REJECT.list
+          src="$RUNNER_TEMP/awa.list"
+          curl -fsSL --retry 3 --max-time 45 -o "$src" \
+            https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Surge-RULE-SET.list
+          tr -d '\r' < "$src" | awk '
+            /^#Total lines:/ {expected=$3}
+            /^#/ || /^[[:space:]]*$/ {next}
+            /^(DOMAIN(-SUFFIX|-KEYWORD)?|IP-CIDR6?),[^[:space:],]+(,no-resolve)?$/ {print; n++; next}
+            {exit 1}
+            END {if (n < 1 || n != expected) exit 1}
+          ' > "$src.clean"
+          cp "$src.clean" "$file"
+          git diff --quiet -- "$file" && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "$file"
+          git commit -m 'Sync REJECT.list from AWAvenue'
+          git push
