@@ -3,6 +3,7 @@ on:
   push:
     branches: [MASTER]
     paths:
+      - .github/scripts/optimize_reject.py
       - RULE-SET/手动规则/REJECT-CUSTOM.list
       - RULE-SET/手动规则/REJECT-EXCLUDE.list
       - RULE-SET/手动规则/REJECT-REPLACE.list
@@ -57,9 +58,10 @@ jobs:
               if ($0 in fix) $0=fix[$0]
               if ($0 in excluded) next
             }
-            !seen[$0]++ {print}
+            {print}
           ' "$dir/REJECT-EXCLUDE.list" "$dir/REJECT-REPLACE.list" \
             "$dir/REJECT-CUSTOM.list" "$src.clean" > "$file"
+          python3 .github/scripts/optimize_reject.py "$file"
           git diff --quiet -- "$file" && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
