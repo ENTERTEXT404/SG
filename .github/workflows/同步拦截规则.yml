@@ -1,5 +1,5 @@
 name: 同步 REJECT 拦截规则
-run-name: ${{ github.event.schedule == '17 1 * * *' && '漏跑检查' || github.event_name == 'schedule' && '每日定时同步' || github.event_name == 'workflow_dispatch' && '手动同步' || '仓库变更后同步' }} · REJECT
+run-name: ${{ github.event.schedule == '20 1 * * *' && '漏跑检查' || github.event_name == 'schedule' && '每日定时同步' || github.event_name == 'workflow_dispatch' && '手动同步' || '仓库变更后同步' }} · REJECT
 on:
   push:
     branches: [MASTER]
@@ -11,7 +11,7 @@ on:
       - RULE-SET/手动规则/*.list
   schedule:
     - cron: '0 0 * * *' # 北京时间每天 08:00
-    - cron: '17 1 * * *' # 北京时间 09:17 复查
+    - cron: '20 1 * * *' # 北京时间 09:20 复查
   workflow_dispatch:
     inputs:
       confirmed_change:
@@ -48,7 +48,7 @@ jobs:
         name: 检查主任务是否已成功
         env:
           GH_TOKEN: ${{ github.token }}
-          BACKUP: ${{ github.event.schedule == '17 1 * * *' }}
+          BACKUP: ${{ github.event.schedule == '20 1 * * *' }}
         run: |
           run=true
           if [[ "$BACKUP" == true ]]; then
