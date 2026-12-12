@@ -28,6 +28,40 @@ class GuardTests(unittest.TestCase):
                                     'IP-CIDR,1.0.0.0/8', 'IP-CIDR6,2001:db8::/32'])), 4)
         self.assertFalse(guard(['DOMAIN-KEYWORD,abcd', 'IP-CIDR,192.0.2.0/24']))
 
+    def test_single_character(self):
+        for value in ('a', '1', '.', '广'):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, '单字符'):
+                guard(['DOMAIN-KEYWORD,' + value])
+
+    def test_punctuation(self):
+        for value in ('...', '-_.*', '。！？', '**'):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, '纯标点'):
+                guard(['DOMAIN-KEYWORD,' + value])
+        self.assertEqual(len(guard(['DOMAIN-KEYWORD,a.', 'DOMAIN-KEYWORD,ads'])), 2)
+        self.assertFalse(guard(['DOMAIN-KEYWORD,-ad.']))
+
+    def test_full_ipv4_with_overlap(self):
+        with self.assertRaisesRegex(ValueError, 'IPv4 全部地址'):
+            guard(['IP-CIDR,192.0.0.0/2', 'IP-CIDR,0.0.0.0/1,no-resolve',
+                   'IP-CIDR,0.0.0.0/2', 'IP-CIDR,128.0.0.0/2'])
+
+    def test_full_ipv6(self):
+        with self.assertRaisesRegex(ValueError, 'IPv6 全部地址'):
+            guard(['IP-CIDR6,8000::/1,no-resolve', 'IP-CIDR6,::/1'])
+
+    def test_separate_families_and_overlap(self):
+        guard(['IP-CIDR,0.0.0.0/1', 'IP-CIDR6,8000::/1',
+               'IP-CIDR,0.0.0.0/2', 'IP-CIDR,64.0.0.0/2'])
+
+    def test_single_address_gap(self):
+        from ipaddress import ip_network
+        for kind, network, gap in [('IP-CIDR', '0.0.0.0/0', '192.0.2.1/32'),
+                                   ('IP-CIDR6', '::/0', '2001:db8::1/128')]:
+            rules = [f'{kind},{n}' for n in ip_network(network).address_exclude(ip_network(gap))]
+            guard(rules)
+            with self.assertRaisesRegex(ValueError, '全部地址'):
+                guard(rules + [f'{kind},{gap}'])
+
     def test_sort_repeat(self):
         rows = ['IP-CIDR,12.0.0.1/32', 'DOMAIN,z.test', 'DOMAIN,a.test', 'IP-CIDR,2.0.0.1/32']
         result = sync.optimize(rows)[0]
@@ -147,3 +181,14 @@ class Publication(unittest.TestCase):
         before = self.final.read_bytes()
         self.generate()
         self.assertEqual(before, self.final.read_bytes())
+
+    def test_confirmations_do_not_override_keyword_guard(self):
+        self.reject('单字符', custom='DOMAIN-KEYWORD,.', raw='2', final='3')
+        self.reject('纯标点', replace='DOMAIN,a.test => DOMAIN-KEYWORD,---')
+
+    def test_coverage_after_manual_changes(self):
+        self.rules = ['IP-CIDR,0.0.0.0/1', 'DOMAIN,a.test']
+        other = 'IP-CIDR,128.0.0.0/1,no-resolve'
+        self.reject('IPv4 全部地址', custom=other, raw='2', final='3')
+        self.generate(exclude=self.rules[0], custom=other)
+        self.assertIn(other, self.final.read_text())

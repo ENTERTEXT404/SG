@@ -3,6 +3,8 @@ from functools import lru_cache
 from hashlib import sha256
 from ipaddress import ip_network
 from pathlib import Path
+from string import punctuation
+from unicodedata import category
 
 PSL = Path(__file__).resolve().parents[1] / 'data/public_suffix_list.dat'
 DIGEST = '722081d75d499e0dda094d86342f7456bef8fac92585ce8c69d34d3ef39ca3fc'
@@ -38,16 +40,30 @@ def public_suffix(name):
 
 def guard(rules):
     warnings = []
+    ranges = {4: [], 6: []}
     for rule in sorted(set(rules)):
         kind, value, *_ = rule.split(',')
         if kind == 'DOMAIN-SUFFIX' and public_suffix(value):
             raise ValueError(f'禁止拦截公共后缀或单标签后缀：{rule}')
-        if kind == 'DOMAIN-KEYWORD' and len(value) <= 3:
-            warnings.append(f'关键词过短，请核对：`{rule}`')
+        if kind == 'DOMAIN-KEYWORD':
+            if len(value) == 1 or all(c in punctuation or category(c).startswith('P') for c in value):
+                raise ValueError(f'禁止使用单字符或纯标点关键词：{rule}')
+            if len(value) <= 3:
+                warnings.append(f'关键词过短，请核对：`{rule}`')
         if kind in ('IP-CIDR', 'IP-CIDR6'):
             net = ip_network(value)
             if net.prefixlen == 0:
                 raise ValueError(f'禁止拦截全部地址：{rule}')
+            ranges[net.version].append((int(net.network_address), int(net.broadcast_address)))
             if net.prefixlen <= (8 if net.version == 4 else 32):
                 warnings.append(f'网段较大，请核对：`{rule}`')
+    # 仅扫描地址区间，跨 no-resolve 检查，不改动任何输出网段。
+    for version, bits in ((4, 32), (6, 128)):
+        first_missing = 0
+        for start, end in sorted(ranges[version]):
+            if start > first_missing:
+                break
+            first_missing = max(first_missing, end + 1)
+        if first_missing == 1 << bits:
+            raise ValueError(f'多个网段合计覆盖 IPv{version} 全部地址，禁止发布')
     return warnings
