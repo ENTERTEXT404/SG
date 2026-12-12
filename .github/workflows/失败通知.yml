@@ -1,0 +1,38 @@
+name: 自动维护失败通知
+on:
+  workflow_run:
+    workflows: [同步 REJECT 拦截规则, 维护公共后缀表]
+    branches: [MASTER]
+    types: [completed]
+
+permissions:
+  issues: write
+
+concurrency:
+  group: alert-${{ github.event.workflow_run.workflow_id }}
+  queue: max
+
+jobs:
+  alert:
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(fromJSON('["failure","timed_out","action_required","startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: 创建或更新仓库内故障提醒
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TASK: ${{ github.event.workflow_run.name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RESULT: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -euo pipefail
+          title="自动维护失败 · $TASK"
+          body="运行结果为 ${RESULT}。请查看 [运行记录]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID)，核对失败步骤和是否已发布。"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --author 'app/github-actions' --limit 100 --json number,title | jq -r --arg title "$title" '[.[] | select(.title==$title)][0].number // empty')
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
