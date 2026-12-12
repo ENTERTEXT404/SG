@@ -1,14 +1,17 @@
 """上游校验、手动名单处理与中文运行报告。"""
+import json
 import os
 import re
 import sys
 from ipaddress import ip_network
 from pathlib import Path
 
+from reject_source import metadata, rollback, changes
 from guard_reject import guard
 from optimize_reject import TYPES, optimize
 
 MANUAL = Path('RULE-SET/手动规则')
+SOURCE = Path('.github/reject-source.json')
 BASE = Path('.github/reject-count.txt')
 OUTPUT = Path('RULE-SET/REJECT.list')
 
@@ -39,6 +42,11 @@ def validate(rule):
             raise ValueError('请检查 IP 版本并使用地址/前缀长度格式')
     elif len(fields) != 2:
         raise ValueError('域名规则不接受附加参数')
+    elif kind == 'DOMAIN-WILDCARD':
+        if not any(c in value for c in '*?') or len(value) > 253 or any(
+                not re.fullmatch(r'[A-Za-z0-9_*?](?:[A-Za-z0-9_*?-]{0,61}[A-Za-z0-9_*?])?', label)
+                for label in value.split('.')):
+            raise ValueError('通配域名须包含 * 或 ?，请检查域名格式')
     elif kind != 'DOMAIN-KEYWORD':
         if len(value) > 253 or any(not re.fullmatch(r'[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?', label)
                                    for label in value.split('.')):
@@ -110,12 +118,15 @@ def sync(path):
     upstream = [rule for _, rule in rows]
     if len(totals) != 1 or int(totals[0]) != len(upstream):
         raise ValueError(f'上游声明数量缺失或与实际 {len(upstream)} 条不符')
+    info = metadata(text)
+    old_info = json.loads(SOURCE.read_text(encoding='utf-8'))
     previous = int(BASE.read_text().strip())
     count = len(upstream)
     confirmed = os.getenv('CONFIRMED_COUNT', '').strip()
     if not count:
         raise ValueError('上游规则为空')
-    previous_final = len(OUTPUT.read_text(encoding='utf-8').splitlines())
+    old_rules = OUTPUT.read_text(encoding='utf-8').splitlines()
+    previous_final = len(old_rules)
     confirmed_final = os.getenv('CONFIRMED_FINAL_COUNT', '').strip()
 
     def read(name):
@@ -137,6 +148,12 @@ def sync(path):
             check_count(current, baseline, approval, label)
         except ValueError as error:
             failures.append(str(error))
+    report(f"上游版本 {info['version']}，更新时间 {info['updated']}。\n")
+    if rollback(old_info, info):
+        warning = f"上游版本或更新时间回退，上次为 {old_info['version']}，{old_info['updated']}，请核实。"
+        print('::warning::'+warning)
+        report('**提醒** '+warning+'\n')
+    report(changes(old_rules, result))
     if failures:
         raise ValueError(' '.join(failures))
     source = set(upstream)
@@ -162,6 +179,7 @@ def sync(path):
         print(f'::warning::有 {len(notes)} 项手动规则需要留意，详见运行摘要。')
         report('### 手动名单提醒（仅提示，不自动删除）\n\n' + '\n'.join('- '+n for n in sorted(notes)) + '\n')
     OUTPUT.write_text(''.join(rule+'\n' for rule in result), encoding='utf-8')
+    SOURCE.write_text(json.dumps(info)+'\n', encoding='utf-8')
     BASE.write_text(f'{count}\n')
 
 

@@ -2,11 +2,16 @@
 from collections import defaultdict
 from ipaddress import ip_network
 
-TYPES = ('DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'IP-CIDR', 'IP-CIDR6')
+TYPES = ('DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'DOMAIN-WILDCARD', 'IP-CIDR', 'IP-CIDR6')
 
 
 def optimize(lines):
-    unique = dict.fromkeys(lines)
+    def normalize(line):
+        kind, _, value = line.partition(',')
+        if kind in ('DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-WILDCARD'):
+            return kind + ',' + value.lower()
+        return line
+    unique = dict.fromkeys(map(normalize, lines))
     groups = defaultdict(set)
     other = []
     for line in unique:

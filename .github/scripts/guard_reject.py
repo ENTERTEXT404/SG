@@ -7,13 +7,13 @@ from string import punctuation
 from unicodedata import category
 
 PSL = Path(__file__).resolve().parents[1] / 'data/public_suffix_list.dat'
-DIGEST = '722081d75d499e0dda094d86342f7456bef8fac92585ce8c69d34d3ef39ca3fc'
+DIGEST = PSL.with_suffix('.sha256')
 
 
 @lru_cache(maxsize=1)
 def suffixes():
     data = PSL.read_bytes()
-    if sha256(data).hexdigest() != DIGEST:
+    if sha256(data).hexdigest() != DIGEST.read_text().strip():
         raise ValueError('公共后缀表校验失败，请核对快照及摘要')
     exact, wildcard, exceptions = set(), set(), set()
     for raw in data.decode('utf-8').splitlines():
@@ -45,6 +45,11 @@ def guard(rules):
         kind, value, *_ = rule.split(',')
         if kind == 'DOMAIN-SUFFIX' and public_suffix(value):
             raise ValueError(f'禁止拦截公共后缀或单标签后缀：{rule}')
+        if kind == 'DOMAIN-WILDCARD':
+            # 最右侧通配符之后必须保留完整、固定的非公共域名。
+            tail = value[max(value.rfind('*'), value.rfind('?'))+1:].partition('.')[2]
+            if not tail or public_suffix(tail):
+                raise ValueError(f'通配范围过宽，须固定可注册域名：{rule}')
         if kind == 'DOMAIN-KEYWORD':
             if len(value) == 1 or all(c in punctuation or category(c).startswith('P') for c in value):
                 raise ValueError(f'禁止使用单字符或纯标点关键词：{rule}')

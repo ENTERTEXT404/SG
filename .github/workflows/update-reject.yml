@@ -5,7 +5,7 @@ on:
     branches: [MASTER]
     paths:
       - .github/workflows/update-reject.yml
-      - .github/data/public_suffix_list.dat
+      - .github/data/public_suffix_list.*
       - .github/scripts/*reject*.py
       - RULE-SET/手动规则/REJECT-*.list
   schedule:
@@ -53,15 +53,15 @@ jobs:
           CONFIRMED_FINAL_COUNT: ${{ inputs.confirmed_final_count }}
           CONFIRMED_COUNT: ${{ inputs.confirmed_count }}
         run: python3 -B .github/scripts/sync_reject.py "$RUNNER_TEMP/awa.list"
-      - name: 仅提交有变化的规则或上游数量基准
+      - name: 仅提交有变化的规则或上游记录
         run: |
-          git add RULE-SET/REJECT.list .github/reject-count.txt
+          git add RULE-SET/REJECT.list .github/reject-count.txt .github/reject-source.json
           if git diff --cached --quiet; then
-            echo '规则和数量基准均无变化，跳过提交。' >> "$GITHUB_STEP_SUMMARY"
+            echo '规则和上游记录均无变化，跳过提交。' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m '同步 REJECT 拦截规则及上游数量基准'
+          git commit -m '同步 REJECT 拦截规则及上游记录'
           git push origin HEAD:MASTER
           echo '已将变更提交到主分支。' >> "$GITHUB_STEP_SUMMARY"

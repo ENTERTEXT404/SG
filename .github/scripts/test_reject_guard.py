@@ -76,10 +76,12 @@ class Publication(unittest.TestCase):
         root = Path(folder.name)
         self.source = root / 'input'
         self.final = root / 'out'
+        self.info = root / 'info'
+        self.info.write_text('{"version":"1.0.0","updated":"2026-01-01 00:00:00 UTC+8"}')
         self.base = root / 'base'
         self.final.write_text('DOMAIN,a.test\nDOMAIN,b.test\n')
         self.base.write_text('2\n')
-        for p in (patch.multiple(sync, OUTPUT=self.final, BASE=self.base, MANUAL=root),
+        for p in (patch.multiple(sync, SOURCE=self.info, OUTPUT=self.final, BASE=self.base, MANUAL=root),
                   patch.dict(os.environ, {}, clear=True)):
             p.start()
             self.addCleanup(p.stop)
@@ -89,7 +91,7 @@ class Publication(unittest.TestCase):
         for name, value in [('CUSTOM', custom), ('EXCLUDE', exclude), ('REPLACE', replace)]:
             (self.source.parent / f'REJECT-{name}.list').write_text(value)
         n = len(self.rules) if total is None else total
-        self.source.write_text(f'#Total lines: {n}\n' + '\n'.join(self.rules))
+        self.source.write_text('#Title: AWAvenue Ads Rule\n#Homepage: https://github.com/TG-Twilight/AWAvenue-Ads-Rule\n#Version: 1.1.0\n#Update time: 2026-01-02 00:00:00 UTC+8\n'+f'#Total lines: {n}\n' + '\n'.join(self.rules))
         os.environ.update(CONFIRMED_COUNT=raw, CONFIRMED_FINAL_COUNT=final)
         with redirect_stdout(io.StringIO()) as log:
             sync.sync(self.source)
@@ -146,7 +148,7 @@ class Publication(unittest.TestCase):
         bad = 'IP-CIDR,192.0.2.1/32,no-reslove'
         good = bad.replace('reslove', 'resolve')
         self.rules[0] = bad
-        self.reject('上游规则 第 2 行')
+        self.reject('上游规则 第 6 行')
         self.reject('REPLACE.list 第 1 行', replace=bad+' => '+bad)
         self.generate(replace=bad+' => '+good)
         self.assertIn(good, self.final.read_text())
@@ -164,7 +166,7 @@ class Publication(unittest.TestCase):
 
     def test_bad_rule_cannot_be_hidden_by_suffix(self):
         self.rules = ['DOMAIN-SUFFIX,example.org', 'DOMAIN,ad.example.org,wrong']
-        self.reject('上游规则 第 3 行', final='1')
+        self.reject('上游规则 第 7 行', final='1')
 
     def test_replacement_exclusion(self):
         self.generate(replace='DOMAIN,a.test => DOMAIN,c.test', exclude='DOMAIN,c.test',
@@ -192,3 +194,26 @@ class Publication(unittest.TestCase):
         self.reject('IPv4 全部地址', custom=other, raw='2', final='3')
         self.generate(exclude=self.rules[0], custom=other)
         self.assertIn(other, self.final.read_text())
+
+    def test_wildcard_sources(self):
+        self.rules[0] = 'DOMAIN-WILDCARD,a?.example.com'
+        self.generate(replace=self.rules[0]+' => DOMAIN-WILDCARD,b*.example.com')
+        self.assertIn('DOMAIN-WILDCARD,b*.example.com', self.final.read_text())
+        self.generate(exclude=self.rules[0], custom='DOMAIN-WILDCARD,*.Ads.Example.org')
+        self.assertIn('DOMAIN-WILDCARD,*.ads.example.org', self.final.read_text())
+        self.assertNotIn(self.rules[0], self.final.read_text())
+
+    def test_case_after_exact_match(self):
+        self.rules[0] = 'DOMAIN,AdS.Test'
+        self.generate(replace='DOMAIN,AdS.Test => DOMAIN,New.Test', custom='DOMAIN,new.test')
+        self.assertEqual(self.final.read_text(), 'DOMAIN,b.test\nDOMAIN,new.test\n')
+
+    def test_rollback_notice(self):
+        self.info.write_text('{"version":"2.0.0","updated":"2026-02-01 00:00:00 UTC+8"}')
+        self.assertIn('回退', self.generate())
+
+    def test_diff_report(self):
+        self.rules[0] = 'DOMAIN,new.test'
+        log = self.generate()
+        for value in ('新增 1 条，删除 1 条，净变化 +0 条', 'DOMAIN,a.test', 'DOMAIN,new.test'):
+            self.assertIn(value, log)
