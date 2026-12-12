@@ -1,5 +1,6 @@
 """在临时目录中验证发布保护，绝不覆盖正式列表。"""
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -7,8 +8,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-import sync_reject as sync
-from guard_reject import guard, public_suffix
+import 同步规则 as sync
+from 安全检查 import guard, public_suffix
 
 
 class GuardTests(unittest.TestCase):
@@ -77,19 +78,17 @@ class Publication(unittest.TestCase):
         self.source = root / 'input'
         self.final = root / 'out'
         self.info = root / 'info'
-        self.info.write_text('{"version":"1.0.0","updated":"2026-01-01 00:00:00 UTC+8"}')
-        self.base = root / 'base'
+        self.info.write_text('{"规则数量":2,"版本":"1.0.0","更新时间":"2026-01-01 00:00:00 UTC+8"}')
         self.final.write_text('DOMAIN,a.test\nDOMAIN,b.test\n')
-        self.base.write_text('2\n')
-        for p in (patch.multiple(sync, SOURCE=self.info, OUTPUT=self.final, BASE=self.base, MANUAL=root),
+        for p in (patch.multiple(sync, SOURCE=self.info, OUTPUT=self.final, MANUAL=root),
                   patch.dict(os.environ, {}, clear=True)):
             p.start()
             self.addCleanup(p.stop)
         self.rules = ['DOMAIN,a.test', 'DOMAIN,b.test']
 
     def generate(self, custom='', exclude='', replace='', total=None, raw='', final=''):
-        for name, value in [('CUSTOM', custom), ('EXCLUDE', exclude), ('REPLACE', replace)]:
-            (self.source.parent / f'REJECT-{name}.list').write_text(value)
+        for name, value in [('手动添加', custom), ('手动排除', exclude), ('手动修正', replace)]:
+            (self.source.parent / f'{name}.list').write_text(value)
         n = len(self.rules) if total is None else total
         self.source.write_text('#Title: AWAvenue Ads Rule\n#Homepage: https://github.com/TG-Twilight/AWAvenue-Ads-Rule\n#Version: 1.1.0\n#Update time: 2026-01-02 00:00:00 UTC+8\n'+f'#Total lines: {n}\n' + '\n'.join(self.rules))
         os.environ.update(CONFIRMED_COUNT=raw, CONFIRMED_FINAL_COUNT=final)
@@ -98,10 +97,10 @@ class Publication(unittest.TestCase):
         return log.getvalue()
 
     def reject(self, reason, **kwargs):
-        before = self.final.read_bytes(), self.base.read_bytes()
+        before = self.final.read_bytes(), self.info.read_bytes()
         with self.assertRaisesRegex(ValueError, reason):
             self.generate(**kwargs)
-        self.assertEqual(before, (self.final.read_bytes(), self.base.read_bytes()))
+        self.assertEqual(before, (self.final.read_bytes(), self.info.read_bytes()))
 
     def test_incomplete(self):
         self.reject('声明数量', total=3, raw='2', final='2')
@@ -113,7 +112,7 @@ class Publication(unittest.TestCase):
 
     def test_duplicate_collapse(self):
         self.rules = ['DOMAIN,a.test'] * 997
-        self.base.write_text('997')
+        self.info.write_text(json.dumps({**json.loads(self.info.read_text()), '规则数量': 997}))
         self.final.write_text(''.join(f'DOMAIN,x{i}.test\n' for i in range(975)))
         self.reject('最终规则从 975 条变为 1 条', raw='997')
         self.reject('实际数量 1', final='2')
@@ -125,7 +124,7 @@ class Publication(unittest.TestCase):
         self.reject('最终规则', raw='3')
         self.reject('上游从', final='3')
         self.generate(raw='3', final='3')
-        self.assertEqual(self.base.read_text(), '3\n')
+        self.assertEqual(json.loads(self.info.read_text())['规则数量'], 3)
         self.assertEqual(self.final.read_text().splitlines(), self.rules)
 
     def test_final_limit(self):
@@ -149,15 +148,15 @@ class Publication(unittest.TestCase):
         good = bad.replace('reslove', 'resolve')
         self.rules[0] = bad
         self.reject('上游规则 第 6 行')
-        self.reject('REPLACE.list 第 1 行', replace=bad+' => '+bad)
+        self.reject('手动修正.list 第 1 行', replace=bad+' => '+bad)
         self.generate(replace=bad+' => '+good)
         self.assertIn(good, self.final.read_text())
         self.rules[0] = good
         self.assertIn('已包含修正结果', self.generate(replace=bad+' => '+good))
 
     def test_custom_validation(self):
-        self.reject('CUSTOM.list 第 2 行', custom='# 注释\nDOMIAN,a.test')
-        self.reject('EXCLUDE.list 第 1 行', exclude='IP-CIDR,1.2.3.4/35')
+        self.reject('手动添加.list 第 2 行', custom='# 注释\nDOMIAN,a.test')
+        self.reject('手动排除.list 第 1 行', exclude='IP-CIDR,1.2.3.4/35')
 
     def test_warning_publishes(self):
         self.rules[0] = 'DOMAIN-KEYWORD,api'
@@ -209,7 +208,7 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.final.read_text(), 'DOMAIN,b.test\nDOMAIN,new.test\n')
 
     def test_rollback_notice(self):
-        self.info.write_text('{"version":"2.0.0","updated":"2026-02-01 00:00:00 UTC+8"}')
+        self.info.write_text('{"规则数量":2,"版本":"2.0.0","更新时间":"2026-02-01 00:00:00 UTC+8"}')
         self.assertIn('回退', self.generate())
 
     def test_diff_report(self):

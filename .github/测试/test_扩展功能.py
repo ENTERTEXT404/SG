@@ -4,10 +4,10 @@ from unittest.mock import patch
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
-import guard_reject as g
-import update_psl as psl
-from reject_source import metadata, rollback
-from sync_reject import validate, optimize
+import 安全检查 as g
+import 更新公共后缀表 as psl
+from 上游管理 import metadata, rollback
+from 同步规则 import validate, optimize
 
 HEADER = """#Title: AWAvenue Ads Rule
 #Homepage: https://github.com/TG-Twilight/AWAvenue-Ads-Rule

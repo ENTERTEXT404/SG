@@ -6,7 +6,7 @@ from pathlib import Path
 from string import punctuation
 from unicodedata import category
 
-PSL = Path(__file__).resolve().parents[1] / 'data/public_suffix_list.dat'
+PSL = Path(__file__).resolve().parents[1] / '数据库/公共后缀表.dat'
 DIGEST = PSL.with_suffix('.sha256')
 
 

@@ -1,6 +1,6 @@
 """验证数量保护、手动名单优先级及整理行为。"""
 import unittest
-from sync_reject import apply_rules, check_count, parse, optimize
+from 同步规则 import apply_rules, check_count, parse, optimize
 
 
 class Rules(unittest.TestCase):

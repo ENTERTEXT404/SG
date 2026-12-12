@@ -8,8 +8,8 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-import guard_reject as g
-import update_psl as psl
+import 安全检查 as g
+import 更新公共后缀表 as psl
 
 
 class KeywordTests(TestCase):

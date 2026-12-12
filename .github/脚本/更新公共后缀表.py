@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import sys
 
-from guard_reject import PSL, DIGEST, guard, suffixes, parse_suffixes
+from 安全检查 import PSL, DIGEST, guard, suffixes, parse_suffixes
 
 # 关键条目被删除时，需要人工核实后显式调整保护清单。
 PROTECTED = frozenset("""

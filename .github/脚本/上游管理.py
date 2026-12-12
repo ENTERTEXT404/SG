@@ -24,15 +24,15 @@ def metadata(text):
         datetime.strptime(stamp, TIME_FORMAT)
     except ValueError:
         raise ValueError('上游更新时间格式异常') from None
-    return {'version': version, 'updated': stamp}
+    return {'版本': version, '更新时间': stamp}
 
 
 def rollback(old, new):
     def parts(v):
         nums = re.match(r'v?([0-9.]+)', v)[1].split('.')
         return tuple(map(int, nums)) + (0,) * (4-len(nums))
-    return (parts(new['version']) < parts(old['version']) or
-            datetime.strptime(new['updated'], TIME_FORMAT) < datetime.strptime(old['updated'], TIME_FORMAT))
+    return (parts(new['版本']) < parts(old['版本']) or
+            datetime.strptime(new['更新时间'], TIME_FORMAT) < datetime.strptime(old['更新时间'], TIME_FORMAT))
 
 
 def changes(before, after):

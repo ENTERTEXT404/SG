@@ -4,10 +4,11 @@ on:
   push:
     branches: [MASTER]
     paths:
-      - .github/workflows/update-reject.yml
-      - .github/data/public_suffix_list.*
-      - .github/scripts/*reject*.py
-      - RULE-SET/手动规则/REJECT-*.list
+      - .github/workflows/同步拦截规则.yml
+      - .github/数据库/公共后缀表.*
+      - .github/脚本/*.py
+      - .github/测试/*.py
+      - RULE-SET/手动规则/*.list
   schedule:
     - cron: '0 0 * * *' # 北京时间每天 08:00
   workflow_dispatch:
@@ -40,7 +41,7 @@ jobs:
         with:
           ref: MASTER
       - name: 运行规则处理测试
-        run: python3 -B -m unittest discover -s .github/scripts -p 'test_reject*.py'
+        run: PYTHONPATH=.github/脚本 python3 -B -m unittest discover -s .github/测试 -p 'test_*.py'
       - name: 下载 AWAvenue 上游规则
         run: |
           curl -fsSL --retry 3 --max-time 45 -o "$RUNNER_TEMP/awa.list" \
@@ -52,10 +53,10 @@ jobs:
         env:
           CONFIRMED_FINAL_COUNT: ${{ inputs.confirmed_final_count }}
           CONFIRMED_COUNT: ${{ inputs.confirmed_count }}
-        run: python3 -B .github/scripts/sync_reject.py "$RUNNER_TEMP/awa.list"
+        run: python3 -B .github/脚本/同步规则.py "$RUNNER_TEMP/awa.list"
       - name: 仅提交有变化的规则或上游记录
         run: |
-          git add RULE-SET/REJECT.list .github/reject-count.txt .github/reject-source.json
+          git add RULE-SET/REJECT.list .github/运行记录/上游信息.json
           if git diff --cached --quiet; then
             echo '规则和上游记录均无变化，跳过提交。' >> "$GITHUB_STEP_SUMMARY"
             exit 0

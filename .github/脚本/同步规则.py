@@ -6,13 +6,12 @@ import sys
 from ipaddress import ip_network
 from pathlib import Path
 
-from reject_source import metadata, rollback, changes
-from guard_reject import guard
-from optimize_reject import TYPES, optimize
+from 上游管理 import metadata, rollback, changes
+from 安全检查 import guard
+from 整理规则 import TYPES, optimize
 
 MANUAL = Path('RULE-SET/手动规则')
-SOURCE = Path('.github/reject-source.json')
-BASE = Path('.github/reject-count.txt')
+SOURCE = Path('.github/运行记录/上游信息.json')
 OUTPUT = Path('RULE-SET/REJECT.list')
 
 
@@ -120,7 +119,7 @@ def sync(path):
         raise ValueError(f'上游声明数量缺失或与实际 {len(upstream)} 条不符')
     info = metadata(text)
     old_info = json.loads(SOURCE.read_text(encoding='utf-8'))
-    previous = int(BASE.read_text().strip())
+    previous = int(old_info['规则数量'])
     count = len(upstream)
     confirmed = os.getenv('CONFIRMED_COUNT', '').strip()
     if not count:
@@ -130,10 +129,10 @@ def sync(path):
     confirmed_final = os.getenv('CONFIRMED_FINAL_COUNT', '').strip()
 
     def read(name):
-        file = MANUAL / f'REJECT-{name}.list'
-        return parse(file.read_text(encoding='utf-8-sig'), file, name == 'REPLACE')
+        file = MANUAL / f'{name}.list'
+        return parse(file.read_text(encoding='utf-8-sig'), file, name == '手动修正')
 
-    custom, exclude, fixes = map(read, ('CUSTOM', 'EXCLUDE', 'REPLACE'))
+    custom, exclude, fixes = map(read, ('手动添加', '手动排除', '手动修正'))
     merged, excluded, fixed = apply_rules(upstream, custom, exclude, fixes, [i for i, _ in rows])
     warnings = guard(merged)
     result, stats = optimize(merged)
@@ -148,9 +147,9 @@ def sync(path):
             check_count(current, baseline, approval, label)
         except ValueError as error:
             failures.append(str(error))
-    report(f"上游版本 {info['version']}，更新时间 {info['updated']}。\n")
+    report(f"上游版本 {info['版本']}，更新时间 {info['更新时间']}。\n")
     if rollback(old_info, info):
-        warning = f"上游版本或更新时间回退，上次为 {old_info['version']}，{old_info['updated']}，请核实。"
+        warning = f"上游版本或更新时间回退，上次为 {old_info['版本']}，{old_info['更新时间']}，请核实。"
         print('::warning::'+warning)
         report('**提醒** '+warning+'\n')
     report(changes(old_rules, result))
@@ -179,8 +178,8 @@ def sync(path):
         print(f'::warning::有 {len(notes)} 项手动规则需要留意，详见运行摘要。')
         report('### 手动名单提醒（仅提示，不自动删除）\n\n' + '\n'.join('- '+n for n in sorted(notes)) + '\n')
     OUTPUT.write_text(''.join(rule+'\n' for rule in result), encoding='utf-8')
-    SOURCE.write_text(json.dumps(info)+'\n', encoding='utf-8')
-    BASE.write_text(f'{count}\n')
+    record = {'规则数量': count, **info}
+    SOURCE.write_text(json.dumps(record, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
 
 
 if __name__ == '__main__':
