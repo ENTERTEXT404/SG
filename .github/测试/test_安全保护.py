@@ -51,15 +51,16 @@ class GuardTests(unittest.TestCase):
             guard(['IP-CIDR6,8000::/1,no-resolve', 'IP-CIDR6,::/1'])
 
     def test_separate_families_and_overlap(self):
-        guard(['IP-CIDR,0.0.0.0/1', 'IP-CIDR6,8000::/1',
-               'IP-CIDR,0.0.0.0/2', 'IP-CIDR,64.0.0.0/2'])
+        guard(['IP-CIDR,0.0.0.0/8', 'IP-CIDR6,8000::/32',
+               'IP-CIDR,0.0.0.0/9', 'IP-CIDR,0.128.0.0/9'])
 
     def test_single_address_gap(self):
         from ipaddress import ip_network
         for kind, network, gap in [('IP-CIDR', '0.0.0.0/0', '192.0.2.1/32'),
                                    ('IP-CIDR6', '::/0', '2001:db8::1/128')]:
             rules = [f'{kind},{n}' for n in ip_network(network).address_exclude(ip_network(gap))]
-            guard(rules)
+            with self.assertRaisesRegex(ValueError, "覆盖过大"):
+                guard(rules)
             with self.assertRaisesRegex(ValueError, '全部地址'):
                 guard(rules + [f'{kind},{gap}'])
 
@@ -78,7 +79,7 @@ class Publication(unittest.TestCase):
         self.source = root / 'input'
         self.final = root / 'out'
         self.info = root / 'info'
-        self.info.write_text('{"规则数量":2,"版本":"1.0.0","更新时间":"2026-01-01 00:00:00 UTC+8"}')
+        self.info.write_text('{"SHA256":"0000000000000000000000000000000000000000000000000000000000000000","规则数量":2,"版本":"1.0.0","更新时间":"2026-01-01 00:00:00 UTC+8"}')
         self.final.write_text('DOMAIN,a.test\nDOMAIN,b.test\n')
         for p in (patch.multiple(sync, SOURCE=self.info, OUTPUT=self.final, MANUAL=root),
                   patch.dict(os.environ, {}, clear=True)):
@@ -86,13 +87,26 @@ class Publication(unittest.TestCase):
             self.addCleanup(p.stop)
         self.rules = ['DOMAIN,a.test', 'DOMAIN,b.test']
 
-    def generate(self, custom='', exclude='', replace='', total=None, raw='', final=''):
+    def generate(self, custom='', exclude='', replace='', total=None, raw='', final='', risk=True):
         for name, value in [('手动添加', custom), ('手动排除', exclude), ('手动修正', replace)]:
             (self.source.parent / f'{name}.list').write_text(value)
         n = len(self.rules) if total is None else total
         self.source.write_text('#Title: AWAvenue Ads Rule\n#Homepage: https://github.com/TG-Twilight/AWAvenue-Ads-Rule\n#Version: 1.1.0\n#Update time: 2026-01-02 00:00:00 UTC+8\n'+f'#Total lines: {n}\n' + '\n'.join(self.rules))
         os.environ.update(CONFIRMED_COUNT=raw, CONFIRMED_FINAL_COUNT=final)
+        # 两行样本只改一行就超过 30%，按用例明确模拟确认，数量和硬性保护仍独立检查。
+        os.environ['CONFIRMED_CHANGE'] = ''
         with redirect_stdout(io.StringIO()) as log:
+            if risk:
+                try:
+                    sync.sync(self.source)
+                except ValueError:
+                    import re
+                    token = re.search(r'确认码 `([a-f0-9]{64})`', log.getvalue())
+                    if not token:
+                        raise
+                    os.environ['CONFIRMED_CHANGE'] = token[1]
+                else:
+                    return log.getvalue()
             sync.sync(self.source)
         return log.getvalue()
 
@@ -191,6 +205,8 @@ class Publication(unittest.TestCase):
         self.rules = ['IP-CIDR,0.0.0.0/1', 'DOMAIN,a.test']
         other = 'IP-CIDR,128.0.0.0/1,no-resolve'
         self.reject('IPv4 全部地址', custom=other, raw='2', final='3')
+        self.reject('覆盖过大', exclude=self.rules[0], custom=other)
+        other = 'IP-CIDR,128.0.0.0/8,no-resolve'
         self.generate(exclude=self.rules[0], custom=other)
         self.assertIn(other, self.final.read_text())
 
@@ -208,7 +224,8 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.final.read_text(), 'DOMAIN,b.test\nDOMAIN,new.test\n')
 
     def test_rollback_notice(self):
-        self.info.write_text('{"规则数量":2,"版本":"2.0.0","更新时间":"2026-02-01 00:00:00 UTC+8"}')
+        self.info.write_text('{"SHA256":"0000000000000000000000000000000000000000000000000000000000000000","规则数量":2,"版本":"2.0.0","更新时间":"2026-02-01 00:00:00 UTC+8"}')
+        self.reject('回退', risk=False)
         self.assertIn('回退', self.generate())
 
     def test_diff_report(self):

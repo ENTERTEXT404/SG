@@ -6,7 +6,9 @@ import sys
 from ipaddress import ip_network
 from pathlib import Path
 
-from 上游管理 import metadata, rollback, changes
+from hashlib import sha256
+from 上游管理 import metadata, changes
+from 变更检查 import compare, confirmation, load_record, manual_report
 from 安全检查 import guard
 from 整理规则 import TYPES, optimize
 
@@ -52,7 +54,7 @@ def validate(rule):
             raise ValueError('域名格式错误，国际化域名请使用 Punycode')
 
 
-def parse(text, source, replace=False, comments=('#', ';', '//')):
+def parse(text, source, replace=False, comments=('#', ';', '//'), notes=None):
     rows = {}
     for number, line in enumerate(text.splitlines(), 1):
         line = line.strip()
@@ -72,6 +74,8 @@ def parse(text, source, replace=False, comments=('#', ';', '//')):
             else:
                 old = new = line
                 validate(old)
+            if old in rows and notes is not None:
+                notes.append(f'{source} 第 {number} 行与前文重复：`{old}`')
             rows[old] = new
         except ValueError as error:
             raise ValueError(f'{source} 第 {number} 行：{error}') from None
@@ -118,7 +122,8 @@ def sync(path):
     if len(totals) != 1 or int(totals[0]) != len(upstream):
         raise ValueError(f'上游声明数量缺失或与实际 {len(upstream)} 条不符')
     info = metadata(text)
-    old_info = json.loads(SOURCE.read_text(encoding='utf-8'))
+    info['SHA256'] = sha256(path.read_bytes()).hexdigest()
+    old_info = load_record(SOURCE)
     previous = int(old_info['规则数量'])
     count = len(upstream)
     confirmed = os.getenv('CONFIRMED_COUNT', '').strip()
@@ -128,9 +133,10 @@ def sync(path):
     previous_final = len(old_rules)
     confirmed_final = os.getenv('CONFIRMED_FINAL_COUNT', '').strip()
 
+    notes = []
     def read(name):
         file = MANUAL / f'{name}.list'
-        return parse(file.read_text(encoding='utf-8-sig'), file, name == '手动修正')
+        return parse(file.read_text(encoding='utf-8-sig'), file, name == '手动修正', notes=notes)
 
     custom, exclude, fixes = map(read, ('手动添加', '手动排除', '手动修正'))
     merged, excluded, fixed = apply_rules(upstream, custom, exclude, fixes, [i for i, _ in rows])
@@ -148,15 +154,29 @@ def sync(path):
         except ValueError as error:
             failures.append(str(error))
     report(f"上游版本 {info['版本']}，更新时间 {info['更新时间']}。\n")
-    if rollback(old_info, info):
-        warning = f"上游版本或更新时间回退，上次为 {old_info['版本']}，{old_info['更新时间']}，请核实。"
-        print('::warning::'+warning)
-        report('**提醒** '+warning+'\n')
+    reasons, alerts, table = compare(old_rules, result, old_info, info)
+    report(table)
     report(changes(old_rules, result))
+    warnings.extend(alerts)
+    if warnings:
+        print(f'::warning::有 {len(warnings)} 条变更或范围提醒，详见摘要。')
+        report('### 变更与范围提醒\n\n' + '\n'.join('- '+n for n in warnings[:500]) + '\n')
+    key = confirmation(old_info, info, old_rules, result)
+    approved = os.getenv('CONFIRMED_CHANGE', '').strip()
+    if reasons:
+        report('### 高风险变更\n\n'+'\n'.join('- '+n for n in reasons)+f'\n\n核实后手动填入本次确认码 `{key}`。\n')
+        if approved != key:
+            failures.extend(reasons)
+        else:
+            report('高风险变更已按本次内容确认。')
+    elif approved:
+        failures.append('当前内容无需风险确认，请清空旧确认码。')
     if failures:
         raise ValueError(' '.join(failures))
     source = set(upstream)
-    notes = []
+    conflicts, effect = manual_report(custom, exclude, fixes, fixed, excluded, result)
+    notes.extend(conflicts)
+    report(effect)
     for rule in exclude.keys() - excluded:
         notes.append(f'排除未命中：`{rule}`')
     for rule in fixes.keys() - fixed:
@@ -171,12 +191,16 @@ def sync(path):
            + ('，已手动确认' if confirmed_final else '') +
            f'。\n\n按不同规则计数，手动添加 {len(custom)} 条，排除命中 {len(excluded)}/{len(exclude)}，'
            f'修正命中 {len(fixed)}/{len(fixes)}（含替换后被排除的规则）。\n\n{stats}\n')
-    if warnings:
-        print(f'::warning::有 {len(warnings)} 条宽泛规则，详见运行摘要。')
-        report('### 拦截范围提醒（不阻止发布）\n\n' + '\n'.join('- '+n for n in warnings) + '\n')
     if notes:
         print(f'::warning::有 {len(notes)} 项手动规则需要留意，详见运行摘要。')
         report('### 手动名单提醒（仅提示，不自动删除）\n\n' + '\n'.join('- '+n for n in sorted(notes)) + '\n')
+    if os.getenv('REJECT_ARCHIVE'):
+        archive = Path(os.environ['REJECT_ARCHIVE'])
+        archive.mkdir(parents=True, exist_ok=True)
+        history = dict(上游=info, 旧版数量=previous_final, 最终数量=len(result),
+                       新增=sorted(set(result)-set(old_rules)), 删除=sorted(set(old_rules)-set(result)),
+                       提醒=warnings+notes, 已确认风险=reasons)
+        (archive/'变更明细.json').write_text(json.dumps(history, ensure_ascii=False, indent=2),encoding='utf-8')
     OUTPUT.write_text(''.join(rule+'\n' for rule in result), encoding='utf-8')
     record = {'规则数量': count, **info}
     SOURCE.write_text(json.dumps(record, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')

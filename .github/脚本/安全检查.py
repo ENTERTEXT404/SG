@@ -70,7 +70,7 @@ def guard(rules, table=None):
         if kind == 'DOMAIN-KEYWORD':
             if len(value) == 1 or all(c in punctuation or category(c).startswith('P') for c in value):
                 raise ValueError(f'禁止使用单字符或纯标点关键词：{rule}')
-            if suffix_keyword(value, table):
+            if suffix_keyword(value, table) or value.lower() in {'com','net','org','www'}:
                 raise ValueError(f'禁止将公共后缀作为关键词：{rule}')
             if len(value) <= 3:
                 warnings.append(f'关键词过短，请核对：`{rule}`')
@@ -79,15 +79,20 @@ def guard(rules, table=None):
             if net.prefixlen == 0:
                 raise ValueError(f'禁止拦截全部地址：{rule}')
             ranges[net.version].append((int(net.network_address), int(net.broadcast_address)))
-            if net.prefixlen <= (8 if net.version == 4 else 32):
+            if net.prefixlen <= (12 if net.version == 4 else 32):
                 warnings.append(f'网段较大，请核对：`{rule}`')
     # 仅扫描地址区间，跨 no-resolve 检查，不改动任何输出网段。
     for version, bits in ((4, 32), (6, 128)):
-        first_missing = 0
+        first_missing = covered = 0
         for start, end in sorted(ranges[version]):
-            if start > first_missing:
-                break
+            covered += max(0, end + 1 - max(start, first_missing))
             first_missing = max(first_missing, end + 1)
-        if first_missing == 1 << bits:
+        if covered == 1 << bits:
             raise ValueError(f'多个网段合计覆盖 IPv{version} 全部地址，禁止发布')
+        # 合并重叠仅用于计算覆盖范围，不改变输出。阈值分别等同于 /7、/15。
+        if covered >= 1 << (bits - (7 if version == 4 else 15)):
+            raise ValueError(f'IPv{version} 网段累计覆盖过大（{covered} 个地址），禁止发布')
+        if covered >= 1 << (bits - (12 if version == 4 else 32)):
+            if not any(end-start+1 >= 1 << (bits - (12 if version == 4 else 32)) for start,end in ranges[version]):
+                warnings.append(f'IPv{version} 累计覆盖较大，请核对')
     return warnings

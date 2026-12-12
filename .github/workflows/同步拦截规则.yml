@@ -1,5 +1,5 @@
 name: 同步 REJECT 拦截规则
-run-name: ${{ github.event_name == 'schedule' && '每日定时同步' || github.event_name == 'workflow_dispatch' && '手动同步' || '仓库变更后同步' }} · REJECT
+run-name: ${{ github.event.schedule == '17 1 * * *' && '漏跑检查' || github.event_name == 'schedule' && '每日定时同步' || github.event_name == 'workflow_dispatch' && '手动同步' || '仓库变更后同步' }} · REJECT
 on:
   push:
     branches: [MASTER]
@@ -11,8 +11,13 @@ on:
       - RULE-SET/手动规则/*.list
   schedule:
     - cron: '0 0 * * *' # 北京时间每天 08:00
+    - cron: '17 1 * * *' # 北京时间 09:17 复查
   workflow_dispatch:
     inputs:
+      confirmed_change:
+        description: '仅在核实高风险变更后，填写运行摘要的内容确认码'
+        required: false
+        type: string
       confirmed_count:
         description: '仅在确认上游数量变化超过 30% 时，填写核实后的上游原始条数，平时留空'
         required: false
@@ -23,34 +28,64 @@ on:
         type: string
 
 concurrency:
-  group: sync-reject-master
-  cancel-in-progress: false
+  group: sg-master-publish
+  queue: max
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
+  check:
+    name: 核对当日定时同步
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        name: 检查主任务是否已成功
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACKUP: ${{ github.event.schedule == '17 1 * * *' }}
+        run: |
+          run=true
+          if [[ "$BACKUP" == true ]]; then
+            path="repos/$GITHUB_REPOSITORY/actions/workflows/同步拦截规则.yml/runs"
+            if gh api "$path?event=schedule&branch=MASTER&created=$(date -u +%F)&per_page=100" \
+              --jq '.workflow_runs[] | select(.conclusion=="success" and (.display_title|startswith("每日定时同步"))) | .id' | grep -q '[0-9]'; then
+              run=false
+              echo '当日主任务已成功，跳过补偿。' >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo '尚未确认当日主任务成功，执行补偿。' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   sync:
+    needs: check
     name: 校验、整理并发布拦截规则
-    if: github.ref == 'refs/heads/MASTER'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    if: github.ref == 'refs/heads/MASTER' && needs.check.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - name: 获取主分支最新内容
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: MASTER
+      - name: 固定 Python 环境
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.18'
       - name: 运行规则处理测试
-        run: PYTHONPATH=.github/脚本 python3 -B -m unittest discover -s .github/测试 -p 'test_*.py'
+        run: python3 -B .github/脚本/运行测试.py
       - name: 下载 AWAvenue 上游规则
-        run: |
-          curl -fsSL --retry 3 --max-time 45 -o "$RUNNER_TEMP/awa.list" \
-            https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Surge-RULE-SET.list || {
-            echo "::error::上游下载失败，保留上次发布的规则。"
-            exit 1
-          }
+        run: python3 -B .github/脚本/安全下载.py 规则 "$RUNNER_TEMP/awa.list"
       - name: 校验数量和格式、处理手动名单并生成统计
         env:
+          REJECT_ARCHIVE: ${{ runner.temp }}/reject-history
+          CONFIRMED_CHANGE: ${{ inputs.confirmed_change }}
           CONFIRMED_FINAL_COUNT: ${{ inputs.confirmed_final_count }}
           CONFIRMED_COUNT: ${{ inputs.confirmed_count }}
         run: python3 -B .github/脚本/同步规则.py "$RUNNER_TEMP/awa.list"
@@ -66,3 +101,11 @@ jobs:
           git commit -m '同步 REJECT 拦截规则及上游记录'
           git push origin HEAD:MASTER
           echo '已将变更提交到主分支。' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 归档本次规则变更
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: REJECT-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reject-history
+          retention-days: 90
+          if-no-files-found: error

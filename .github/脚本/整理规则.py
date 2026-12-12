@@ -5,13 +5,19 @@ from ipaddress import ip_network
 TYPES = ('DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'DOMAIN-WILDCARD', 'IP-CIDR', 'IP-CIDR6')
 
 
+def normalize(line):
+    kind, _, value = line.partition(',')
+    if kind in ('DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-WILDCARD'):
+        return kind + ',' + value.lower()
+    if kind in ('IP-CIDR', 'IP-CIDR6'):
+        address, sep, option = value.partition(',')
+        return f'{kind},{ip_network(address)}{sep}{option}'
+    return line
+
+
 def optimize(lines):
-    def normalize(line):
-        kind, _, value = line.partition(',')
-        if kind in ('DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-WILDCARD'):
-            return kind + ',' + value.lower()
-        return line
     unique = dict.fromkeys(map(normalize, lines))
+    ip_equiv = len({r for r in lines if r.startswith('IP-')}) - sum(r.startswith('IP-') for r in unique)
     groups = defaultdict(set)
     other = []
     for line in unique:
@@ -55,5 +61,5 @@ def optimize(lines):
         for value, option in sorted(rows):
             result.append(f'{kind},{value}' + (',' + option if option else ''))
     result.extend(other)
-    stats = f'整理前 {len(lines)} 条 → 最终 {len(result)} 条。完全重复 {len(lines)-len(unique)} 条，域名覆盖减少 {domains_removed} 条，IP 包含减少 {contained} 条。'
+    stats = f'整理前 {len(lines)} 条 → 最终 {len(result)} 条。重复（含域名大小写）{len(lines)-len(unique)-ip_equiv} 条，等价 IP 去重 {ip_equiv} 条，域名覆盖减少 {domains_removed} 条，IP 包含减少 {contained} 条。'
     return result, stats
