@@ -242,3 +242,11 @@ class Publication(unittest.TestCase):
         self.reject('公共后缀作为关键词', raw='2', final='2')
         self.generate(exclude=bad, custom='DOMAIN,example.com')
         self.assertNotIn(bad, self.final.read_text())
+
+    def test_release_to_beta_needs_confirmation(self):
+        self.info.write_text(json.dumps({'规则数量': 2, 'SHA256': '0'*64,
+                                         '版本': '1.1.0-release', '更新时间': '2026-01-01 00:00:00 UTC+8'}))
+        with patch.object(sync, 'metadata', return_value={
+                '版本': '1.1.0-beta', '更新时间': '2026-01-02 00:00:00 UTC+8'}):
+            self.reject('回退', risk=False)
+            self.assertIn('已按本次内容确认', self.generate())

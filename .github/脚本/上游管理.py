@@ -27,11 +27,24 @@ def metadata(text):
     return {'版本': version, '更新时间': stamp}
 
 
+def version_key(version):
+    """先比较数字版本，再比较同版本发布阶段及其数字序号。"""
+    base, _, suffix = version.lower().partition('+')[0].partition('-')
+    nums = tuple(map(int, base.removeprefix('v').split('.')))
+    numeric = nums + (0,) * (4 - len(nums))
+    if suffix in ('', 'release', 'stable', 'final', 'ga'):
+        return numeric, 4, ()
+    stage = re.fullmatch(r'(dev|alpha|beta|rc|a|b)(?:[.-]?(\d+(?:\.\d+)*))?', suffix)
+    if not stage:
+        # 未识别的后缀低于正式版，不按字母顺序猜测先后。
+        return numeric, -1, ()
+    rank = {'dev': 0, 'alpha': 1, 'a': 1, 'beta': 2, 'b': 2, 'rc': 3}
+    serial = tuple(map(int, (stage[2] or '0').split('.')))
+    return numeric, rank[stage[1]], serial
+
+
 def rollback(old, new):
-    def parts(v):
-        nums = re.match(r'v?([0-9.]+)', v)[1].split('.')
-        return tuple(map(int, nums)) + (0,) * (4-len(nums))
-    return (parts(new['版本']) < parts(old['版本']) or
+    return (version_key(new['版本']) < version_key(old['版本']) or
             datetime.strptime(new['更新时间'], TIME_FORMAT) < datetime.strptime(old['更新时间'], TIME_FORMAT))
 
 

@@ -1,5 +1,5 @@
 """发布前检查、人工确认和手动名单效果审计。"""
-from collections import Counter
+from collections import Counter, defaultdict
 from fnmatch import fnmatchcase
 from hashlib import sha256
 from ipaddress import ip_network
@@ -25,6 +25,38 @@ def load_record(path):
         raise ValueError(f'请检查上游信息记录 {path}：{error}') from None
 
 
+def dns_losses(previous, candidate):
+    """找出旧带参范围与新无参范围的交集，扣除新版本仍带参的部分。"""
+    events = {4: defaultdict(list), 6: defaultdict(list)}
+    for source, rows in (('old', previous), ('new', candidate)):
+        for row in rows:
+            if not row.startswith('IP-'):
+                continue
+            protected = row.endswith(',no-resolve')
+            if source == 'old' and not protected:
+                continue
+            group = source if protected else 'plain'
+            net = ip_network(row.split(',')[1])
+            # 扫描半开区间的端点，不枚举 IP，不合并输出规则。
+            events[net.version][int(net.network_address)].append((group, row, True))
+            events[net.version][int(net.broadcast_address) + 1].append((group, row, False))
+
+    lost = {}
+    for points in events.values():
+        active = {'old': set(), 'new': set(), 'plain': set()}
+        for point in sorted(points):
+            for group, row, entering in points[point]:
+                if entering:
+                    active[group].add(row)
+                else:
+                    active[group].remove(row)
+            if active['old'] and active['plain'] and not active['new']:
+                example = min(active['plain'])
+                for row in active['old']:
+                    lost.setdefault(row, example)
+    return lost
+
+
 def compare(before, after, old, new):
     a, b = set(before), set(after)
     added, removed = b-a, a-b
@@ -48,9 +80,11 @@ def compare(before, after, old, new):
         alerts.append('上游版本未变，但文件 SHA-256 已变化，请核对内容。')
     old_ip = {r.rsplit(',',1)[0] for r in a if r.startswith('IP-') and r.endswith(',no-resolve')}
     plain = {r for r in added if r.startswith('IP-') and not r.endswith(',no-resolve')}
-    lost = {r for r in plain & old_ip if r+',no-resolve' not in b}
-    for r in sorted(plain):
-        alerts.append(('原有网段丢失 no-resolve' if r in lost else '新增网段未带 no-resolve') + f'：`{r}`')
+    lost = dns_losses(a, b)
+    for previous, example in sorted(lost.items()):
+        alerts.append(f'原有网段部分或全部地址丢失 no-resolve：`{previous}` → `{example}`')
+    for r in sorted(plain - set(lost.values())):
+        alerts.append(f'新增网段未带 no-resolve：`{r}`')
     if len(lost) >= 3 or (len(lost) >= 2 and len(lost)*10 >= len(old_ip)*3):
         reasons.append(f'{len(lost)} 个原有网段同时丢失 no-resolve')
     return reasons, alerts, '\n'.join(summary)+'\n'

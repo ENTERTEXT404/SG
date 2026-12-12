@@ -106,3 +106,75 @@ class Publish(TestCase):
             run.return_value.returncode=63
             with self.assertRaisesRegex(ValueError,'过大'):
                 download.fetch('https://example.org',100)
+
+
+class NetworkChanges(TestCase):
+    def test_widen_many_to_one(self):
+        old = [f'IP-CIDR,192.0.2.{n}/32,no-resolve' for n in (1, 7, 100)]
+        new = ['IP-CIDR,192.0.2.0/24']
+        reasons, notices, _ = audit.compare(RULES+old, RULES+new, OLD, OLD)
+        self.assertTrue(any('3 个原有网段' in reason for reason in reasons))
+        self.assertEqual(sum('丢失' in note for note in notices), 3)
+
+    def test_split_counts_once(self):
+        old = ['IP-CIDR,192.0.2.0/24,no-resolve']
+        new = [f'IP-CIDR,192.0.2.{n}/26' for n in (0, 64, 128, 192)]
+        self.assertEqual(set(audit.dns_losses(old, new)), set(old))
+        self.assertFalse(audit.dns_losses(old, [r+',no-resolve' for r in new]))
+
+    def test_partial_retention(self):
+        old = ['IP-CIDR,192.0.2.0/24,no-resolve']
+        new = ['IP-CIDR,192.0.2.0/24', 'IP-CIDR,192.0.2.0/25,no-resolve']
+        self.assertEqual(set(audit.dns_losses(old, new)), set(old))
+        self.assertFalse(audit.dns_losses(old, new+['IP-CIDR,192.0.2.128/25,no-resolve']))
+
+    def test_removed_and_adjacent(self):
+        old = ['IP-CIDR,192.0.2.0/25,no-resolve']
+        self.assertFalse(audit.dns_losses(old, []))
+        self.assertFalse(audit.dns_losses(old, ['IP-CIDR,192.0.2.128/25']))
+        self.assertFalse(audit.dns_losses(old, ['IP-CIDR,192.0.2.0/24,no-resolve']))
+
+    def test_previous_plain_survives(self):
+        plain = 'IP-CIDR,192.0.2.0/24'
+        protected = 'IP-CIDR,192.0.2.10/32,no-resolve'
+        self.assertEqual(audit.dns_losses([plain, protected], [plain]), {protected:plain})
+
+    def test_ipv6_last_address_and_families(self):
+        old = ['IP-CIDR6,ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128,no-resolve']
+        self.assertTrue(audit.dns_losses(old, ['IP-CIDR6,ffff:ffff:ffff:ffff::/64']))
+        self.assertFalse(audit.dns_losses(['IP-CIDR,0.0.0.0/32,no-resolve'], ['IP-CIDR6,::/128']))
+
+    def test_percentage_counts_original_networks(self):
+        old = [f'IP-CIDR,192.0.2.{n}/32,no-resolve' for n in range(7)]
+        for count in (6, 7):
+            new = old[2:count]+['IP-CIDR,192.0.2.0/31']
+            reasons, _, _ = audit.compare(RULES+old[:count], RULES+new, OLD, OLD)
+            self.assertEqual(any('丢失' in r for r in reasons), count == 6)
+
+
+class VersionChanges(TestCase):
+    def reverted(self, a, b):
+        return audit.rollback(dict(OLD, 版本=a), dict(OLD, 版本=b))
+
+    def test_stages(self):
+        stages = ['dev', 'alpha', 'beta', 'RC', 'release']
+        for a, b in zip(stages, stages[1:]):
+            self.assertTrue(self.reverted('1.7.9-'+b, '1.7.9-'+a))
+            self.assertFalse(self.reverted('1.7.9-'+a, '1.7.9-'+b))
+
+    def test_serial_order(self):
+        self.assertTrue(self.reverted('1.7.9-rc.10', '1.7.9-rc2'))
+        self.assertFalse(self.reverted('1.7.9-BETA-2', '1.7.9-beta.10'))
+
+    def test_stable_and_build(self):
+        for name in ('v1.7.9', '1.7.9-stable', '1.7.9-final+build.2', '1.7.9+build.11'):
+            self.assertFalse(self.reverted('1.7.9-release', name))
+            self.assertFalse(self.reverted(name, '1.7.9-release'))
+
+    def test_base_first(self):
+        self.assertFalse(self.reverted('1.7.9-release', '1.7.10-beta'))
+        self.assertTrue(self.reverted('1.7.10-dev', '1.7.9-release'))
+
+    def test_unknown_suffix(self):
+        self.assertTrue(self.reverted('1.7.9', '1.7.9-preview'))
+        self.assertFalse(self.reverted('1.7.9-preview', '1.7.9-test'))

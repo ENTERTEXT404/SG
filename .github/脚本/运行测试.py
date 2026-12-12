@@ -4,7 +4,7 @@ import sys
 import unittest
 
 MINIMUM = {'test_基础功能':5, 'test_扩展功能':7, 'test_公共后缀':6,
-           'test_安全保护':30, 'test_发布保护':14}
+           'test_安全保护':31, 'test_发布保护':26}
 
 
 def verify(counts):
