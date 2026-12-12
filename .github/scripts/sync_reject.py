@@ -5,6 +5,7 @@ import sys
 from ipaddress import ip_network
 from pathlib import Path
 
+from guard_reject import guard
 from optimize_reject import TYPES, optimize
 
 MANUAL = Path('RULE-SET/手动规则')
@@ -56,35 +57,42 @@ def parse(text, source, replace=False, comments=('#', ';', '//')):
                 if len(parts) != 2:
                     raise ValueError('请使用 原规则 => 新规则')
                 old, new = parts
+                if not old or not old.isprintable() or any(c in old for c in '`<>'):
+                    raise ValueError('修正左侧应为非空的单行规则原文')
                 validate(new)
                 if old in rows and rows[old] != new:
                     raise ValueError('同一原规则存在多个修正结果')
             else:
                 old = new = line
-            validate(old)
+                validate(old)
             rows[old] = new
         except ValueError as error:
             raise ValueError(f'{source} 第 {number} 行：{error}') from None
     return rows
 
 
-def check_count(current, previous, confirmed):
+def check_count(current, previous, confirmed, label='上游'):
     if current <= 0 or previous <= 0:
-        raise ValueError('上游或基准数量无效')
+        raise ValueError(f'{label}数量或基准无效')
     if confirmed and confirmed != str(current):
-        raise ValueError(f'手动确认数量与上游实际数量 {current} 不符')
+        raise ValueError(f'手动确认数量与{label}实际数量 {current} 不符')
     if abs(current - previous) * 100 > previous * 30 and not confirmed:
-        raise ValueError(f'上游从 {previous} 条变为 {current} 条，增减超过 30%。请核实上游后手动运行，填写确认条数。')
+        raise ValueError(f'{label}从 {previous} 条变为 {current} 条，增减超过 30%。请核实上游后手动运行，填写确认条数。')
 
 
-def apply_rules(upstream, custom, exclude, fixes):
+def apply_rules(upstream, custom, exclude, fixes, numbers=None):
     merged = list(custom)
     excluded, fixed = set(), set()
-    for old in upstream:
+    for index, old in enumerate(upstream):
         if old in exclude:
             excluded.add(old)
             continue
         new = fixes.get(old, old)
+        try:
+            validate(new)
+        except ValueError as error:
+            line = numbers[index] if numbers is not None else index + 1
+            raise ValueError(f'上游规则 第 {line} 行：{error}，请检查修正名单') from None
         if old in fixes:
             fixed.add(old)
         if new in exclude:
@@ -97,24 +105,40 @@ def apply_rules(upstream, custom, exclude, fixes):
 def sync(path):
     text = path.read_text(encoding='utf-8-sig')
     totals = re.findall(r'^#Total lines:[ \t]*(\d+)[ \t]*$', text, re.M)
-    upstream = [s.strip() for s in text.splitlines() if s.strip() and not s.lstrip().startswith('#')]
+    rows = [(i, s.strip()) for i, s in enumerate(text.splitlines(), 1)
+            if s.strip() and not s.lstrip().startswith('#')]
+    upstream = [rule for _, rule in rows]
     if len(totals) != 1 or int(totals[0]) != len(upstream):
         raise ValueError(f'上游声明数量缺失或与实际 {len(upstream)} 条不符')
     previous = int(BASE.read_text().strip())
     count = len(upstream)
     confirmed = os.getenv('CONFIRMED_COUNT', '').strip()
-    check_count(count, previous, confirmed)
-    parse(text, '上游规则', comments=('#',))
+    if not count:
+        raise ValueError('上游规则为空')
+    previous_final = len(OUTPUT.read_text(encoding='utf-8').splitlines())
+    confirmed_final = os.getenv('CONFIRMED_FINAL_COUNT', '').strip()
 
     def read(name):
         file = MANUAL / f'REJECT-{name}.list'
         return parse(file.read_text(encoding='utf-8-sig'), file, name == 'REPLACE')
 
     custom, exclude, fixes = map(read, ('CUSTOM', 'EXCLUDE', 'REPLACE'))
-    merged, excluded, fixed = apply_rules(upstream, custom, exclude, fixes)
+    merged, excluded, fixed = apply_rules(upstream, custom, exclude, fixes, [i for i, _ in rows])
+    warnings = guard(merged)
     result, stats = optimize(merged)
     if not result:
         raise ValueError('整理结果为空，已停止更新')
+    failures = []
+    for current, baseline, approval, label in (
+        (count, previous, confirmed, '上游'),
+        (len(result), previous_final, confirmed_final, '最终规则'),
+    ):
+        try:
+            check_count(current, baseline, approval, label)
+        except ValueError as error:
+            failures.append(str(error))
+    if failures:
+        raise ValueError(' '.join(failures))
     source = set(upstream)
     notes = []
     for rule in exclude.keys() - excluded:
@@ -127,8 +151,13 @@ def sync(path):
         notes.append(f'手动添加与上游重复：`{rule}`（仍保留手动配置）')
     report(f'## REJECT 同步统计\n\n上游原始数量 {previous} → {count} 条（{(count-previous)/previous:+.2%}）'
            + ('，已手动确认' if confirmed else '') +
+           f'。\n\n最终数量 {previous_final} → {len(result)} 条（{(len(result)-previous_final)/previous_final:+.2%}）'
+           + ('，已手动确认' if confirmed_final else '') +
            f'。\n\n按不同规则计数，手动添加 {len(custom)} 条，排除命中 {len(excluded)}/{len(exclude)}，'
            f'修正命中 {len(fixed)}/{len(fixes)}（含替换后被排除的规则）。\n\n{stats}\n')
+    if warnings:
+        print(f'::warning::有 {len(warnings)} 条宽泛规则，详见运行摘要。')
+        report('### 拦截范围提醒（不阻止发布）\n\n' + '\n'.join('- '+n for n in warnings) + '\n')
     if notes:
         print(f'::warning::有 {len(notes)} 项手动规则需要留意，详见运行摘要。')
         report('### 手动名单提醒（仅提示，不自动删除）\n\n' + '\n'.join('- '+n for n in sorted(notes)) + '\n')

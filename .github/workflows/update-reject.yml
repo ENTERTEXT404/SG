@@ -5,6 +5,7 @@ on:
     branches: [MASTER]
     paths:
       - .github/workflows/update-reject.yml
+      - .github/data/public_suffix_list.dat
       - .github/scripts/*reject*.py
       - RULE-SET/手动规则/REJECT-*.list
   schedule:
@@ -13,6 +14,10 @@ on:
     inputs:
       confirmed_count:
         description: '仅在确认上游数量变化超过 30% 时，填写核实后的上游原始条数，平时留空'
+        required: false
+        type: string
+      confirmed_final_count:
+        description: '仅在确认最终数量变化超过 30% 时，填写核实后的最终条数，平时留空'
         required: false
         type: string
 
@@ -35,7 +40,7 @@ jobs:
         with:
           ref: MASTER
       - name: 运行规则处理测试
-        run: python3 -B .github/scripts/test_reject.py
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_reject*.py'
       - name: 下载 AWAvenue 上游规则
         run: |
           curl -fsSL --retry 3 --max-time 45 -o "$RUNNER_TEMP/awa.list" \
@@ -45,6 +50,7 @@ jobs:
           }
       - name: 校验数量和格式、处理手动名单并生成统计
         env:
+          CONFIRMED_FINAL_COUNT: ${{ inputs.confirmed_final_count }}
           CONFIRMED_COUNT: ${{ inputs.confirmed_count }}
         run: python3 -B .github/scripts/sync_reject.py "$RUNNER_TEMP/awa.list"
       - name: 仅提交有变化的规则或上游数量基准
