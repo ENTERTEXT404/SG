@@ -15,6 +15,10 @@ def suffixes():
     data = PSL.read_bytes()
     if sha256(data).hexdigest() != DIGEST.read_text().strip():
         raise ValueError('公共后缀表校验失败，请核对快照及摘要')
+    return parse_suffixes(data)
+
+
+def parse_suffixes(data):
     exact, wildcard, exceptions = set(), set(), set()
     for raw in data.decode('utf-8').splitlines():
         entry = raw.strip()
@@ -29,8 +33,8 @@ def suffixes():
     return exact, wildcard, exceptions
 
 
-def public_suffix(name):
-    exact, wildcard, exceptions = suffixes()
+def public_suffix(name, table=None):
+    exact, wildcard, exceptions = table or suffixes()
     name = name.lower()
     if name in exceptions:
         return False
@@ -38,21 +42,36 @@ def public_suffix(name):
             or name.partition('.')[2] in wildcard)
 
 
-def guard(rules):
+def suffix_keyword(value, table):
+    # 无点的 ad、ads 等保留普通关键词语义。只比对完整后缀，不匹配子串。
+    if '.' not in value:
+        return False
+    name = value.strip('.').lower()
+    try:
+        name = name.encode('idna').decode('ascii')
+    except UnicodeError:
+        return False
+    return public_suffix(name, table) if '.' in name else name in table[0] or name in table[1]
+
+
+def guard(rules, table=None):
+    table = table or suffixes()
     warnings = []
     ranges = {4: [], 6: []}
     for rule in sorted(set(rules)):
         kind, value, *_ = rule.split(',')
-        if kind == 'DOMAIN-SUFFIX' and public_suffix(value):
+        if kind == 'DOMAIN-SUFFIX' and public_suffix(value, table):
             raise ValueError(f'禁止拦截公共后缀或单标签后缀：{rule}')
         if kind == 'DOMAIN-WILDCARD':
             # 最右侧通配符之后必须保留完整、固定的非公共域名。
             tail = value[max(value.rfind('*'), value.rfind('?'))+1:].partition('.')[2]
-            if not tail or public_suffix(tail):
+            if not tail or public_suffix(tail, table):
                 raise ValueError(f'通配范围过宽，须固定可注册域名：{rule}')
         if kind == 'DOMAIN-KEYWORD':
             if len(value) == 1 or all(c in punctuation or category(c).startswith('P') for c in value):
                 raise ValueError(f'禁止使用单字符或纯标点关键词：{rule}')
+            if suffix_keyword(value, table):
+                raise ValueError(f'禁止将公共后缀作为关键词：{rule}')
             if len(value) <= 3:
                 warnings.append(f'关键词过短，请核对：`{rule}`')
         if kind in ('IP-CIDR', 'IP-CIDR6'):

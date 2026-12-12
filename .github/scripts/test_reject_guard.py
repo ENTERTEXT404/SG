@@ -217,3 +217,12 @@ class Publication(unittest.TestCase):
         log = self.generate()
         for value in ('新增 1 条，删除 1 条，净变化 +0 条', 'DOMAIN,a.test', 'DOMAIN,new.test'):
             self.assertIn(value, log)
+
+    def test_public_keyword_all_sources(self):
+        bad = 'DOMAIN-KEYWORD,.com'
+        self.reject('公共后缀作为关键词', custom=bad, final='3')
+        self.reject('公共后缀作为关键词', replace=self.rules[0]+' => '+bad)
+        self.rules[0] = bad
+        self.reject('公共后缀作为关键词', raw='2', final='2')
+        self.generate(exclude=bad, custom='DOMAIN,example.com')
+        self.assertNotIn(bad, self.final.read_text())
