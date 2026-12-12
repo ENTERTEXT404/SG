@@ -33,11 +33,19 @@ class Rules(unittest.TestCase):
         for rule in (b, c):
             self.assertEqual(apply_rules([rule], [], {}, fixes), ([rule], set(), set()))
 
+    def test_ip_containment(self):
+        for parent, child, neighbor in [
+            ('IP-CIDR,192.0.2.0/31', 'IP-CIDR,192.0.2.1/32', 'IP-CIDR,192.0.2.2/31'),
+            ('IP-CIDR6,2001:db8::/127', 'IP-CIDR6,2001:db8::1/128', 'IP-CIDR6,2001:db8::2/127'),
+        ]:
+            self.assertEqual(optimize([neighbor, child, parent])[0], [parent, neighbor])
+
     def test_optimize(self):
         rules = ['DOMAIN,a.com', 'DOMAIN,a.com', 'DOMAIN-SUFFIX,a.com', 'DOMAIN,ba.com',
                  'IP-CIDR,192.0.2.0/32', 'IP-CIDR,192.0.2.1/32', 'IP-CIDR,192.0.2.1/32,no-resolve']
         self.assertEqual(optimize(rules)[0], ['DOMAIN,ba.com', 'DOMAIN-SUFFIX,a.com',
-                                             'IP-CIDR,192.0.2.0/31', 'IP-CIDR,192.0.2.1/32,no-resolve'])
+                                             'IP-CIDR,192.0.2.0/32', 'IP-CIDR,192.0.2.1/32',
+                                             'IP-CIDR,192.0.2.1/32,no-resolve'])
 
 
 if __name__ == '__main__':

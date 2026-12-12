@@ -1,6 +1,6 @@
 """手动名单处理完成后，精简并排序 Surge 规则。"""
 from collections import defaultdict
-from ipaddress import ip_network, collapse_addresses
+from ipaddress import ip_network
 
 TYPES = ('DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'IP-CIDR', 'IP-CIDR6')
 
@@ -24,7 +24,7 @@ def optimize(lines):
         groups[kind, option].add(value)
 
     result = []
-    domains_removed = contained = merged = 0
+    domains_removed = contained = 0
     for kind in TYPES:
         rows = []
         for option in ('', 'no-resolve'):
@@ -37,8 +37,7 @@ def optimize(lines):
                         contained += 1
                     else:
                         roots.append(net)
-                values = list(collapse_addresses(roots))
-                merged += len(roots) - len(values)
+                values = roots
             for value in values:
                 if kind in ('DOMAIN', 'DOMAIN-SUFFIX'):
                     labels = value.split('.')
@@ -51,5 +50,5 @@ def optimize(lines):
         for value, option in sorted(rows):
             result.append(f'{kind},{value}' + (',' + option if option else ''))
     result.extend(other)
-    stats = f'合并后 {len(lines)} 条 → 最终 {len(result)} 条。完全重复 {len(lines)-len(unique)} 条，域名覆盖减少 {domains_removed} 条，IP 包含减少 {contained} 条，相邻网段合并减少 {merged} 条。'
+    stats = f'整理前 {len(lines)} 条 → 最终 {len(result)} 条。完全重复 {len(lines)-len(unique)} 条，域名覆盖减少 {domains_removed} 条，IP 包含减少 {contained} 条。'
     return result, stats
