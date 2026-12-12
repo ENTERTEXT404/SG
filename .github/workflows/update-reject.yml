@@ -1,70 +1,61 @@
-name: Sync REJECT.list
+name: 同步 REJECT 拦截规则
+run-name: ${{ github.event_name == 'schedule' && '每日定时同步' || github.event_name == 'workflow_dispatch' && '手动同步' || '仓库变更后同步' }} · REJECT
 on:
   push:
     branches: [MASTER]
     paths:
-      - .github/scripts/optimize_reject.py
-      - RULE-SET/手动规则/REJECT-CUSTOM.list
-      - RULE-SET/手动规则/REJECT-EXCLUDE.list
-      - RULE-SET/手动规则/REJECT-REPLACE.list
+      - .github/workflows/update-reject.yml
+      - .github/scripts/*reject*.py
+      - RULE-SET/手动规则/REJECT-*.list
   schedule:
     - cron: '0 0 * * *' # 北京时间每天 08:00
   workflow_dispatch:
+    inputs:
+      confirmed_count:
+        description: '仅在确认上游数量变化超过 30% 时，填写核实后的上游原始条数，平时留空'
+        required: false
+        type: string
+
+concurrency:
+  group: sync-reject-master
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   sync:
+    name: 校验、整理并发布拦截规则
+    if: github.ref == 'refs/heads/MASTER'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
-      - name: Sync AWAvenue Surge rules
-        shell: bash
+      - name: 获取主分支最新内容
+        uses: actions/checkout@v6
+        with:
+          ref: MASTER
+      - name: 运行规则处理测试
+        run: python3 -B .github/scripts/test_reject.py
+      - name: 下载 AWAvenue 上游规则
         run: |
-          set -euo pipefail
-          file=RULE-SET/REJECT.list
-          src="$RUNNER_TEMP/awa.list"
-          curl -fsSL --retry 3 --max-time 45 -o "$src" \
-            https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Surge-RULE-SET.list
-          tr -d '\r' < "$src" | awk '
-            /^#Total lines:/ {expected=$3}
-            /^#/ || /^[[:space:]]*$/ {next}
-            /^(DOMAIN(-SUFFIX|-KEYWORD)?|IP-CIDR6?),[^[:space:],]+(,no-resolve)?$/ {print; n++; next}
-            {exit 1}
-            END {if (n < 1 || n != expected) exit 1}
-          ' > "$src.clean"
-          dir=RULE-SET/手动规则
-          awk '
-            function valid(rule) {
-              return rule ~ /^(DOMAIN(-SUFFIX|-KEYWORD)?|IP-CIDR6?),[^[:space:],=]+(,no-resolve)?$/
-            }
-            {sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "")}
-            /^($|#|;|\/\/)/ {next}
-            FILENAME == ARGV[1] {excluded[$0]=1; next}
-            FILENAME == ARGV[2] {
-              if (split($0, pair, /[[:space:]]*=>[[:space:]]*/) != 2 ||
-                  !valid(pair[1]) || !valid(pair[2]) ||
-                  (pair[1] in fix && fix[pair[1]] != pair[2])) {
-                print FILENAME ":" FNR " 修正规则格式错误或重复冲突" > "/dev/stderr"
-                exit 1
-              }
-              fix[pair[1]]=pair[2]
-              next
-            }
-            FILENAME == ARGV[4] {
-              if ($0 in excluded) next
-              if ($0 in fix) $0=fix[$0]
-              if ($0 in excluded) next
-            }
-            {print}
-          ' "$dir/REJECT-EXCLUDE.list" "$dir/REJECT-REPLACE.list" \
-            "$dir/REJECT-CUSTOM.list" "$src.clean" > "$file"
-          python3 .github/scripts/optimize_reject.py "$file"
-          git diff --quiet -- "$file" && exit 0
+          curl -fsSL --retry 3 --max-time 45 -o "$RUNNER_TEMP/awa.list" \
+            https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Surge-RULE-SET.list || {
+            echo "::error::上游下载失败，保留上次发布的规则。"
+            exit 1
+          }
+      - name: 校验数量和格式、处理手动名单并生成统计
+        env:
+          CONFIRMED_COUNT: ${{ inputs.confirmed_count }}
+        run: python3 -B .github/scripts/sync_reject.py "$RUNNER_TEMP/awa.list"
+      - name: 仅提交有变化的规则或上游数量基准
+        run: |
+          git add RULE-SET/REJECT.list .github/reject-count.txt
+          if git diff --cached --quiet; then
+            echo '规则和数量基准均无变化，跳过提交。' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add "$file"
-          git commit -m 'Merge custom and AWAvenue rules'
-          git push
+          git commit -m '同步 REJECT 拦截规则及上游数量基准'
+          git push origin HEAD:MASTER
+          echo '已将变更提交到主分支。' >> "$GITHUB_STEP_SUMMARY"

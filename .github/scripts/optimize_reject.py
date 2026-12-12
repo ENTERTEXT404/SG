@@ -1,9 +1,6 @@
-"""Optimize the merged Surge list after exact manual overrides."""
-import os
-import sys
+"""手动名单处理完成后，精简并排序 Surge 规则。"""
 from collections import defaultdict
 from ipaddress import ip_network, collapse_addresses
-from pathlib import Path
 
 TYPES = ('DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'IP-CIDR', 'IP-CIDR6')
 
@@ -16,14 +13,14 @@ def optimize(lines):
         kind, _, rest = line.partition(',')
         value, _, option = rest.partition(',')
         if kind not in TYPES or option not in ('', 'no-resolve'):
-            other.append(line)  # Keep other custom Surge rules verbatim.
+            other.append(line)  # 保留其他类型的规则原文。
             continue
         if not value or line.endswith(','):
-            raise ValueError(f'Invalid rule: {line}')
+            raise ValueError(f'无效规则： {line}')
         if kind.startswith('IP-'):
             value = ip_network(value, strict=True)
             if value.version != (6 if kind == 'IP-CIDR6' else 4):
-                raise ValueError(f'Wrong IP family: {line}')
+                raise ValueError(f'IP 版本不匹配： {line}')
         groups[kind, option].add(value)
 
     result = []
@@ -33,7 +30,7 @@ def optimize(lines):
         for option in ('', 'no-resolve'):
             values = groups[kind, option]
             if kind.startswith('IP-'):
-                # Wider networks with the same start sort first.
+                # 起始地址相同时，大网段排在前面。
                 roots = []
                 for net in sorted(values):
                     if roots and net.subnet_of(roots[-1]):
@@ -56,13 +53,3 @@ def optimize(lines):
     result.extend(other)
     stats = f'合并后 {len(lines)} 条 → 最终 {len(result)} 条。完全重复 {len(lines)-len(unique)} 条，域名覆盖减少 {domains_removed} 条，IP 包含减少 {contained} 条，相邻网段合并减少 {merged} 条。'
     return result, stats
-
-
-if __name__ == '__main__':
-    path = Path(sys.argv[1])
-    rules, summary = optimize(path.read_text().splitlines())
-    path.write_text(''.join(rule + '\n' for rule in rules))
-    print(summary)
-    if 'GITHUB_STEP_SUMMARY' in os.environ:
-        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as log:
-            print(summary, file=log)
