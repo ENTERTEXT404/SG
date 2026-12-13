@@ -1,7 +1,8 @@
 name: 维护公共后缀表
 on:
   schedule:
-    - cron: '20 19 1 * *' # 北京时间每月 2 日 03:20
+    - cron: '0 0 1 * *' # 北京时间每月 1 日 00:00
+      timezone: 'Asia/Shanghai'
   workflow_dispatch:
 
 permissions:
