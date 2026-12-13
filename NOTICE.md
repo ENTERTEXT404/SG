@@ -11,3 +11,7 @@
 ## 公共后缀表
 
 [本地快照](.github/数据库/公共后缀表.dat) 取自 [Public Suffix List 官方下载](https://publicsuffix.org/list/public_suffix_list.dat)，保留原文和声明，按 [MPL 2.0](LICENSES/MPL-2.0.txt) 提供。当前版本和提交号见快照头部。快照仅用于检查规则，未嵌入订阅。
+
+## 国内 IPv4 网段
+
+[DIRECT.list](RULE-SET/DIRECT.list) 的国内 IPv4 网段取自 [Yifan Gao 的 china-operator-ip 数据快照](https://github.com/gaoyifan/china-operator-ip/blob/37cb5af80d33d9b354d317a3c8c2d4bcfd794533/china.txt)，转换为 Surge 的 IP-CIDR 格式。[MIT 许可](LICENSES/china-operator-ip-MIT.txt)随仓库提供。
