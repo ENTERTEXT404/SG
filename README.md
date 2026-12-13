@@ -30,7 +30,7 @@
 | 任务与运行记录 | 北京时间 | 作用 |
 | --- | --- | --- |
 | [同步拦截规则](https://github.com/ENTERTEXT404/SG/actions/workflows/同步拦截规则.yml) | 每天 08:00 | 拉取秋风广告规则，应用手动名单并发布有变化的结果 |
-| [维护公共后缀表](https://github.com/ENTERTEXT404/SG/actions/workflows/维护公共后缀表.yml) | 每月 2 日 03:20 | 校验并更新本地快照，供每日规则检查使用 |
+| [维护公共后缀表](https://github.com/ENTERTEXT404/SG/actions/workflows/维护公共后缀表.yml) | 每月 1 日 00:00 | 校验并更新本地快照，供每日规则检查使用 |
 
 两项任务均可手动运行，共用发布队列。手动运行保持 `source=manual`。Cloudflare 每天北京时间 08:00 调用工作流（`source=cloudflare`），过渡期保留 GitHub 08:00 原生定时。GitHub 08:30 检查漏跑。三者按北京时间每天 08:00 划分同步周期，已有实际同步成功时跳过，补跑单独记录。查询失败时停止并报错。手动和仓库变更触发不参与去重。后缀表有实际变更并发布后，自动触发一次规则复查。
 
