@@ -165,3 +165,6 @@ IP-CIDR6,ff01::/16
 IP-CIDR6,ff02::/16
 IP-CIDR6,ff11::/16
 IP-CIDR6,ff12::/16
+
+# macOS 局域网名称解析
+PROCESS-NAME,netbiosd
