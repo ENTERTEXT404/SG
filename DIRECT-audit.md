@@ -32,7 +32,7 @@
 
 2026-12-13 对照 [调整前的 DIRECT.list](https://github.com/ENTERTEXT404/SG/blob/26a1600a4f2a9bd4635200605bb61b1812ce2abc/RULE-SET/DIRECT.list)。这 91 个域名均出现在 dnsmasq-china-list 的[早期快照](https://github.com/felixonmars/dnsmasq-china-list/blob/99b47bd65362db4ec19f5a7df71fc9b4e61142c8/accelerated-domains.china.conf)，在[后续快照](https://github.com/felixonmars/dnsmasq-china-list/blob/a1d0af0dba014c461a8f545418951e4e6e0e7bd7/accelerated-domains.china.conf)中均已消失。下表域名链接指向各自的移除提交。
 
-本次撤销 39 条整域直连，保留 52 条。撤销后仍按 IPv4 和后续规则分流。通过 Google Public DNS 和 Cloudflare 查询根域 NS，并参考根域与 www 的 A 记录、注册数据查询协议（RDAP）及[注册状态说明](https://www.icann.org/resources/pages/epp-status-codes-list-2014-06-18-en)。表中“双 DNS 不存在”指两家查询均返回 NXDOMAIN。赎回和暂停状态可能恢复。停放或[挂牌出售](https://www.atom.com/name/WorkChat)不能证明已经易主。单次服务错误和上游移除均不足以单独认定域名失效。
+首次复核撤销 39 条整域直连，保留 52 条。2026-12-13 追加复核后再撤销 1 条，累计撤销 40 条，保留 51 条。撤销后仍按 IPv4 和后续规则分流。通过 Google Public DNS 和 Cloudflare 查询根域 NS，并参考根域与 www 的 A 记录、注册数据查询协议（RDAP）及[注册状态说明](https://www.icann.org/resources/pages/epp-status-codes-list-2014-06-18-en)。表中“双 DNS 不存在”指两家查询均返回 NXDOMAIN。赎回和暂停状态可能恢复。停放或[挂牌出售](https://www.atom.com/name/WorkChat)不能证明已经易主。单次服务错误和上游移除均不足以单独认定域名失效。
 
 | 域名及上游提交 | 处理 | 本次证据 |
 | --- | --- | --- |
@@ -62,7 +62,7 @@
 | [gaibang365.com](https://github.com/felixonmars/dnsmasq-china-list/commit/9ace390040fa958a316765766fc918973b66782c) | 保留 | 没有足够证据确认失效或易主 |
 | [gxmanyy.com](https://github.com/felixonmars/dnsmasq-china-list/commit/abbf9ac513db2308dd151d7ede7c64f6aef2d179) | 保留 | 没有足够证据确认失效或易主 |
 | [haha9911.com](https://github.com/felixonmars/dnsmasq-china-list/commit/ba7a41b2ecfdd576ad64d755efef79e43f11fe01) | 保留 | 没有足够证据确认失效或易主 |
-| [handongruanjian.com](https://github.com/felixonmars/dnsmasq-china-list/commit/0d156175b6c834977a1e74093088dd01bd1f30f5) | 保留 | 没有足够证据确认失效或易主 |
+| [handongruanjian.com](https://github.com/felixonmars/dnsmasq-china-list/commit/0d156175b6c834977a1e74093088dd01bd1f30f5) | 移除 | Google 和 Cloudflare 均将根域解析到本机回环地址 127.0.0.1，撤销整域直连，不据此判定域名失效 |
 | [hboxs.com](https://github.com/felixonmars/dnsmasq-china-list/commit/c2d032d07a9e6672098f9ba4e39113ebac515508) | 保留 | 没有足够证据确认失效或易主 |
 | [hbrfxh.com](https://github.com/felixonmars/dnsmasq-china-list/commit/5fda1020c097228b488666d2c8750d1a1a600ccb) | 保留 | 两家解析服务均报错，无法判定失效 |
 | [homeintour.com](https://github.com/felixonmars/dnsmasq-china-list/commit/2cf65bcd7fc350e45fdca9f9ed0b0c95b35984bf) | 保留 | 没有足够证据确认失效或易主 |
