@@ -36,7 +36,7 @@
 
 **遇到暂停时**，先看本次运行摘要的分类增删、手动名单命中和风险原因。正常手动运行请留空全部确认项。只有核实变更合理后才填写超限的数量和摘要显示的内容确认码。确认码绑定旧版、候选规则和上游信息，内容变化后需重新核对。规则格式和危险范围保护不可放行。
 
-**运行记录** 可在规则同步的 Actions 页面下载每次成功同步的 JSON 变更明细，保留 90 天。完整文件历史见 [Git 提交](https://github.com/ENTERTEXT404/SG/commits/MASTER/RULE-SET/REJECT.list)。[失败通知](https://github.com/ENTERTEXT404/SG/actions/workflows/失败通知.yml) 在任务失败时创建仓库 Issue，若已有同一任务的未关闭提醒则追加评论。通知仅含任务、状态和运行链接，修复后可关闭。
+**运行记录** 可在规则同步的 Actions 页面下载每次成功同步的 JSON 变更明细，保留 90 天。完整文件历史见 [Git 提交](https://github.com/ENTERTEXT404/SG/commits/MASTER/RULE-SET/REJECT.list)。[自动维护状态检查](https://github.com/ENTERTEXT404/SG/actions/workflows/失败通知.yml) 在任务失败时创建仓库 Issue，若已有同一任务的未关闭提醒则追加评论。通知仅含任务、状态和运行链接，修复后可关闭。
 
 日常同步只更新拦截规则及[上游信息](.github/运行记录/上游信息.json)。
 

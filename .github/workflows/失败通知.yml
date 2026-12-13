@@ -1,4 +1,4 @@
-name: 自动维护失败通知
+name: 自动维护状态检查
 on:
   workflow_run:
     workflows: [同步 REJECT 拦截规则, 维护公共后缀表]
