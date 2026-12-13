@@ -31,13 +31,19 @@ DOMAIN,routerlogin.net
 DOMAIN,setmeup.arubanetworks.com
 DOMAIN,tendawifi.com
 DOMAIN,tplinkap.net
+DOMAIN,tplinkdeco.net
+DOMAIN,tplinkmifi.net
 DOMAIN,tplinkmodem.net
+DOMAIN,tplinkplc.net
 DOMAIN,tplinkplclogin.net
 DOMAIN,tplinkrepeater.net
 DOMAIN,tplinkwifi.net
 DOMAIN,tplogin.cn
 DOMAIN,www.asusrouter.com
+DOMAIN,www.mywifiext.net
+DOMAIN,www.orbilogin.com
 DOMAIN,www.routerlogin.com
+DOMAIN,www.routerlogin.net
 
 # IPv4 私有、回环与链路本地地址的反向 DNS
 DOMAIN-SUFFIX,10.in-addr.arpa
