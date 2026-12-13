@@ -3,9 +3,13 @@ DOMAIN,accounts.googleapis.com
 DOMAIN,agent-stores.s3.amazonaws.com
 DOMAIN,agent-stores.s3.us-east-1.amazonaws.com
 DOMAIN,ai.google.dev
+DOMAIN,aicode.clients.google.com
+DOMAIN,aicode.clients6.google.com
 DOMAIN,aiplatform.googleapis.com
 DOMAIN,aiplatform.mtls.googleapis.com
+DOMAIN,alkalicore-pa.clients.google.com
 DOMAIN,alkalicore-pa.clients6.google.com
+DOMAIN,alkalimakersuite-pa.clients.google.com
 DOMAIN,alkalimakersuite-pa.clients6.google.com
 DOMAIN,anthropic-com.ghost.io
 DOMAIN,anthropic.auth0.com
@@ -14,6 +18,7 @@ DOMAIN,antigravity-cli-auto-updater-974169037036.us-central1.run.app
 DOMAIN,antigravity-hub-auto-updater-974169037036.us-central1.run.app
 DOMAIN,antigravity-pa.googleapis.com
 DOMAIN,antigravity.googleapis.com
+DOMAIN,antigravity.static.usercontent.goog
 DOMAIN,anysphere-binaries.s3.us-east-1.amazonaws.com
 DOMAIN,apihub.googleapis.com
 DOMAIN,appsgenaiserver-pa.clients.google.com
@@ -96,6 +101,7 @@ DOMAIN,us-discoveryengine.googleapis.com
 DOMAIN,us-discoveryengine.mtls.googleapis.com
 DOMAIN,vertexaisearch.cloud.google
 DOMAIN,vertexaisearch.cloud.google.com
+DOMAIN,webchannel-alkalimakersuite-pa.clients.google.com
 DOMAIN,webchannel-alkalimakersuite-pa.clients6.google.com
 DOMAIN,workos.imgix.net
 DOMAIN,www.googleapis.com
