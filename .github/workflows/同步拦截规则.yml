@@ -1,5 +1,5 @@
 name: 同步 REJECT 拦截规则
-run-name: ${{ github.event.schedule == '20 1 * * *' && '漏跑检查' || github.event_name == 'schedule' && '每日定时同步' || github.event_name == 'workflow_dispatch' && '手动同步' || '仓库变更后同步' }} · REJECT
+run-name: ${{ github.event.schedule == '20 1 * * *' && '漏跑检查' || github.event_name == 'schedule' && '每日定时同步' || inputs.source == 'cloudflare' && 'Cloudflare 定时同步' || github.event_name == 'workflow_dispatch' && '手动同步' || '仓库变更后同步' }} · REJECT
 on:
   push:
     branches: [MASTER]
@@ -14,6 +14,11 @@ on:
     - cron: '20 1 * * *' # 北京时间 09:20 复查
   workflow_dispatch:
     inputs:
+      source:
+        description: '触发来源（手动运行保持 manual）'
+        type: choice
+        default: manual
+        options: [manual, cloudflare]
       confirmed_change:
         description: '仅在核实高风险变更后，填写运行摘要的内容确认码'
         required: false
@@ -45,20 +50,34 @@ jobs:
       run: ${{ steps.check.outputs.run }}
     steps:
       - id: check
-        name: 检查主任务是否已成功
+        name: 核对本轮实际同步结果
         env:
           GH_TOKEN: ${{ github.token }}
-          BACKUP: ${{ github.event.schedule == '20 1 * * *' }}
+          AUTO: ${{ github.event_name == 'schedule' || inputs.source == 'cloudflare' }}
+        shell: bash
         run: |
+          set -euo pipefail
           run=true
-          if [[ "$BACKUP" == true ]]; then
-            path="repos/$GITHUB_REPOSITORY/actions/workflows/同步拦截规则.yml/runs"
-            if gh api "$path?event=schedule&branch=MASTER&created=$(date -u +%F)&per_page=100" \
-              --jq '.workflow_runs[] | select(.conclusion=="success" and (.display_title|startswith("每日定时同步"))) | .id' | grep -q '[0-9]'; then
-              run=false
-              echo '当日主任务已成功，跳过补偿。' >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo '尚未确认当日主任务成功，执行补偿。' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$AUTO" == true ]]; then
+            # UTC 日期对应北京时间 08:00 至次日 07:59，串行队列内核对。
+            base="repos/$GITHUB_REPOSITORY/actions"
+            path="$base/workflows/同步拦截规则.yml/runs"
+            ids=$(gh api --paginate "$path?branch=MASTER&status=success&created=$(date -u +%F)&per_page=100" |
+              jq -r '.workflow_runs[] | select(
+                (.event == "schedule" and (.display_title == "每日定时同步 · REJECT" or .display_title == "漏跑检查 · REJECT")) or
+                (.event == "workflow_dispatch" and .display_title == "Cloudflare 定时同步 · REJECT")
+              ) | .id')
+            for id in $ids; do
+              [[ "$id" != "$GITHUB_RUN_ID" ]] || continue
+              jobs=$(gh api "$base/runs/$id/jobs?per_page=100")
+              if jq -e 'any(.jobs[]; .name == "校验、整理并发布拦截规则" and .conclusion == "success")' <<< "$jobs" >/dev/null; then
+                run=false
+                echo "本轮已有[成功同步]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id)，跳过重复执行。" >> "$GITHUB_STEP_SUMMARY"
+                break
+              fi
+            done
+            if [[ "$run" == true ]]; then
+              echo '本轮暂无成功同步，执行本次任务。' >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
