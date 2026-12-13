@@ -15,3 +15,7 @@
 ## 国内 IPv4 网段
 
 [DIRECT.list](RULE-SET/DIRECT.list) 的国内 IPv4 网段取自 [Yifan Gao 的 china-operator-ip 数据快照](https://github.com/gaoyifan/china-operator-ip/blob/37cb5af80d33d9b354d317a3c8c2d4bcfd794533/china.txt)，转换为 Surge 的 IP-CIDR 格式。[MIT 许可](LICENSES/china-operator-ip-MIT.txt)随仓库提供。
+
+## DIRECT 域名
+
+[来源与核验记录](DIRECT-audit.md)列出了历史同步来源、上游快照、云服务区域调整和待复核条目。
