@@ -1,0 +1,73 @@
+# Muse / Meta AI 精确域名规则集
+# 整理日期：2026-12-18，共 55 条
+# 来源：Parker Mac/iPhone Surge 请求记录实测 + GitHub 20 个规则作者
+#       全量脚本比对（VPSDance、juner922、damenglife、lixi333、lekkerhub、
+#       lizimeng996、jingcaifeng666、TuTu10750、marinerd 等）
+# 原则：精确域名为主；后缀仅用于 Muse 专属域名，不收 facebook/instagram/
+#       whatsapp/meta.com/atmeta.com 等大范围后缀，避免误伤
+# 用法：RULE-SET,Muse.list,<策略组>
+
+# 核心服务
+DOMAIN,agent.meta.ai
+DOMAIN,ai.meta.ai
+DOMAIN,api.meta.ai
+DOMAIN,dev.meta.ai
+DOMAIN,edge-chat-latest.meta.ai
+DOMAIN,edge-chat.meta.ai
+DOMAIN,gateway.meta.ai
+DOMAIN,graph.meta.ai
+DOMAIN,hatch-api.meta.ai
+DOMAIN,hatch.meta.ai
+DOMAIN,muse.ai
+DOMAIN,muse.meta.com
+DOMAIN,www.meta.ai
+
+# 账号与登录
+DOMAIN,account.meta.com
+DOMAIN,accounts.meta.ai
+DOMAIN,accounts.meta.com
+DOMAIN,accountscenter.facebook.com
+DOMAIN,accountscenter.meta.com
+DOMAIN,ai.meta.com
+DOMAIN,aidemos.meta.com
+DOMAIN,ar-genai.graph.meta.com
+DOMAIN,ar.graph.meta.com
+DOMAIN,auth.meta.ai
+DOMAIN,auth.meta.com
+DOMAIN,b-graph.facebook.com
+DOMAIN,connect.facebook.net
+DOMAIN,doh.facebook-dns.com
+DOMAIN,ep7.facebook.com
+DOMAIN,graph-fallback.facebook.com
+DOMAIN,graph.facebook.com
+DOMAIN,graph.meta.com
+DOMAIN,lookaside.facebook.com
+DOMAIN,m.facebook.com
+DOMAIN,meta.graph.meta.com
+DOMAIN,secure.facebook.com
+DOMAIN,www.facebook.com
+
+# 语音与实时
+DOMAIN,genai-hatch-realtime.facebook.com
+DOMAIN,meta-ai-realtime.facebook.com
+DOMAIN,shortwave.facebook.com
+DOMAIN,shortwave.meta.ai
+
+# 云端虚拟机与内容
+DOMAIN-SUFFIX,ecto1.ai
+DOMAIN-SUFFIX,ecto1usercontent.com
+DOMAIN-SUFFIX,hatch.club
+DOMAIN-SUFFIX,meta-agents-apps.workers.dev
+DOMAIN-SUFFIX,metaaiusercontent.com
+DOMAIN-SUFFIX,metaaivm.com
+DOMAIN-SUFFIX,museai.com
+DOMAIN-SUFFIX,vibes.ai
+DOMAIN,hatch.ecto1.ai
+DOMAIN,imagine.meta.com
+DOMAIN,node.hatch.one
+
+# OHTTP 隐私网关
+DOMAIN,meta.hpke-keys.privacy-gateway.cloudflare.com
+DOMAIN,meta.privacy-gateway.cloudflare.com
+DOMAIN,meta-ohttp-config-prod.fastly-edge.com
+DOMAIN,meta-ohttp-relay-prod.fastly-edge.com
