@@ -1,6 +1,3 @@
-# DNS-DIRECT: domains resolved via domestic DoH ([Host] mapping source)
-# Split from DIRECT.list on 2027-01-02: domain rules only, no IP-CIDR/PROCESS-NAME
-# Routing direct rules stay in DIRECT.list
 DOMAIN,cdn-cn.apple-mapkit.com
 DOMAIN,amd-infra.itunes.apple.com
 DOMAIN,amp-account.itunes.apple.com
