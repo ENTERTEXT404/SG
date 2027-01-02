@@ -29,6 +29,7 @@ jobs:
       - name: 校验并整理规则
         run: |
           python3 - <<'PY'
+          import ipaddress
           import sys
 
           def 读取(路径):
@@ -47,7 +48,7 @@ jobs:
           if 现有 and abs(len(上游) - len(现有)) / len(现有) > 0.3:
               sys.exit(f"条数变化超过 30%：现有 {len(现有)}，上游 {len(上游)}，停止同步")
 
-          后缀集 = {r.split(",")[1].lower() for r in 上游 if r.upper().startswith("DOMAIN-SUFFIX,")}
+          后缀集 = {r.split(",")[1].lower() for r in 上游 if r.upper().startswith("DOMAIN-SUFFIX,") and len(r.split(",")) > 1}
 
           def 被覆盖(规则):
               部分 = 规则.split(",")
@@ -60,7 +61,6 @@ jobs:
 
           整理后 = [r for r in dict.fromkeys(上游) if not 被覆盖(r)]
 
-          import ipaddress
           顺序 = {"DOMAIN": 0, "DOMAIN-SUFFIX": 1, "DOMAIN-KEYWORD": 2, "IP-CIDR": 3, "IP-CIDR6": 4}
           def 排序键(规则):
               部分 = 规则.split(",")
