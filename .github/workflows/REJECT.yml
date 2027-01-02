@@ -1,0 +1,86 @@
+name: REJECT
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: REJECT
+  cancel-in-progress: false
+
+jobs:
+  同步:
+    name: 同步规则
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 获取仓库内容
+        uses: actions/checkout@v4
+        with:
+          ref: MASTER
+
+      - name: 下载上游规则
+        run: |
+          curl -fsSL --retry 3 --retry-delay 5 -o /tmp/上游.list \
+            "https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Surge-RULE-SET.list"
+
+      - name: 校验并整理规则
+        run: |
+          python3 - <<'PY'
+          import sys
+
+          def 读取(路径):
+              规则 = []
+              for 行 in open(路径, encoding="utf-8", errors="ignore"):
+                  行 = 行.strip()
+                  if 行 and not 行.startswith("#"):
+                      规则.append(行)
+              return 规则
+
+          上游 = 读取("/tmp/上游.list")
+          现有 = 读取("RULE-SET/REJECT.list")
+
+          if not 上游:
+              sys.exit("上游规则为空，停止同步")
+          if 现有 and abs(len(上游) - len(现有)) / len(现有) > 0.3:
+              sys.exit(f"条数变化超过 30%：现有 {len(现有)}，上游 {len(上游)}，停止同步")
+
+          后缀集 = {r.split(",")[1].lower() for r in 上游 if r.upper().startswith("DOMAIN-SUFFIX,")}
+
+          def 被覆盖(规则):
+              部分 = 规则.split(",")
+              if len(部分) < 2 or 部分[0].upper() not in ("DOMAIN", "DOMAIN-SUFFIX"):
+                  return False
+              域名 = 部分[1].lower()
+              标签 = 域名.split(".")
+              起点 = 1 if 部分[0].upper() == "DOMAIN-SUFFIX" else 0
+              return any(".".join(标签[i:]) in 后缀集 for i in range(起点, len(标签) - 1))
+
+          整理后 = [r for r in dict.fromkeys(上游) if not 被覆盖(r)]
+
+          顺序 = {"DOMAIN": 0, "DOMAIN-SUFFIX": 1, "DOMAIN-KEYWORD": 2, "IP-CIDR": 3, "IP-CIDR6": 4}
+          def 排序键(规则):
+              部分 = 规则.split(",")
+              类型 = 部分[0].upper()
+              值 = 部分[1].lower() if len(部分) > 1 else ""
+              return (顺序.get(类型, 9), list(reversed(值.split("."))))
+
+          整理后.sort(key=排序键)
+          with open("RULE-SET/REJECT.list", "w", encoding="utf-8") as f:
+              f.write("\n".join(整理后) + "\n")
+          print(f"上游 {len(上游)} 条，整理后 {len(整理后)} 条")
+          PY
+
+      - name: 提交更新
+        run: |
+          if git diff --quiet -- RULE-SET/REJECT.list; then
+            echo "规则无变化，跳过提交"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add RULE-SET/REJECT.list
+          git commit -m "更新 REJECT 规则"
+          git push origin HEAD:MASTER
